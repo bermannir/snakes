@@ -269,6 +269,175 @@ FEEDING = {
 }
 
 
+# -------------------------------------------------------------------- story mode ---
+# The adventure of a beginner snake explorer, guided by a mentor. Each chapter is one stage;
+# its missions teach the game one skill at a time. Dialogue lines are (speaker, text).
+SPEAKERS = {
+    "mentor": dict(name="פרופסור דליה", look=dict(shirt=(150, 64, 74), hat=None, pack=None, coat=(226, 218, 196),
+                                                  hair=(176, 172, 170), bun=True, glasses=True)),
+    "friend": dict(name="החבר", look=dict(shirt=(70, 110, 150), hat=(196, 58, 48), pack=(96, 64, 40), cap=True)),
+    "you": dict(name="אתם", look=dict()),
+}
+RANKS = ["חוקרים מתחילים", "חוקרי שטח", "מומחי זוחלים", "זואולוגים בכירים", "הזואולוגים המצליחים בעולם"]
+STORY_ASSIST = dict(strike=1.6, damage=0.75)     # story mode is gentler: more time to pin, softer bites
+SAFE_BITES = ("harmless", "constrict", "mild")
+NAME_MAX = 16                                    # longest player name the name screen accepts
+
+
+def Q(qid, text, event, test=None, optional=False, line=None):
+    """A mission: done when game event `event` happens and test(game, event_args) is true."""
+    return dict(id=qid, text=text, event=event, test=test or (lambda g, kw: True), optional=optional, line=line)
+
+
+def _snake(kw):
+    return kw.get("snake") or {}
+
+
+STORY = [
+    dict(title="הלילה הראשון במדבר",
+         home_intro=[("mentor", "שלום {name}! אני פרופסור דליה, חוקרת זוחלים. שמעתי שאתם רוצים להיות זואולוגים?"),
+                     ("you", "כן! נחשים זה הדבר הכי מעניין בעולם!"),
+                     ("mentor", "מצוין. כדי לקבל את התואר 'זואולוג מצליח' תצאו לארבע משלחות: אסיה, אפריקה, "
+                                "אירופה ואמריקה."),
+                     ("mentor", "קודם כל - ציוד. נעלי טיולים גבוהות, שק לנחשים ומקל נחשים. בלעדיהם לא יוצאים "
+                                "לשטח!"),
+                     ("mentor", "קחו גם את ספר זיהוי הנחשים, ואם אפשר - נסיוב וערכת עזרה ראשונה. "
+                                "אני אהיה איתכם בקשר בטלפון.")],
+         home=[Q("c1_gear", "לאסוף נעליים, שק ומקל נחשים", "pickup",
+                 lambda g, kw: {"boots", "bag", "hook"} <= g.player.inventory,
+                 line=("mentor", "מצוין! עם המקל מצמידים את ראש הנחש לקרקע - כך הוא לא יכול להכיש.")),
+               Q("c1_book", "לקחת את ספר זיהוי הנחשים", "pickup", lambda g, kw: kw.get("item") == "book",
+                 line=("mentor", "בספר יש תמונה ומידע על כל נחש. בשטח לוחצים B כדי לפתוח אותו.")),
+               Q("c1_aid", "בונוס: לקחת נסיוב וערכת עזרה ראשונה", "pickup",
+                 lambda g, kw: {"medkit", "antivenom"} <= g.player.inventory, optional=True,
+                 line=("mentor", "חכם מאוד. V לנסיוב אחרי הכשה ארסית, F לחבישה.")),
+               Q("c1_go", "לצאת לאוטו (הדלת למטה)", "leave")],
+         arrive=[("mentor", "הגעתם למדבר! נחשי מדבר יוצאים בלילה, כשקריר. חכו ליד האוטו עד שיחשיך."),
+                 ("mentor", "בינתיים הסתכלו מסביב: סלעים, שיחים ועקבות בחול - שם הנחשים מתחבאים ביום.")],
+         night=[("mentor", "הלילה ירד! הפנס פונה לאן שאתם מסתכלים - העכבר מכוון אותו."),
+                ("mentor", "רוב הנחשים כאן לא ארסיים. התחילו עם נחש לא ארסי - ותמיד בדקו בספר מי עומד "
+                           "מולכם.")],
+         field=[Q("c1_night", "לחכות ללילה", "night"),
+                Q("c1_safe", "לתפוס נחש לא ארסי", "bag", lambda g, kw: _snake(kw).get("bite") in SAFE_BITES,
+                  line=("mentor", "יפה מאוד {name} - הנחש הראשון שלכם! עכשיו נחש ארסי: כשהוא מנסה להכיש - רווח "
+                                  "מהר!")),
+                Q("c1_pin", "להצמיד ראש של נחש ארסי (רווח)", "pin",
+                  lambda g, kw: _snake(kw).get("bite") in ("hemo", "neuro"),
+                  line=("mentor", "בדיוק ככה! הצמדה עם המקל היא הדבר הכי חשוב שזואולוג לומד.")),
+                Q("c1_read", "לפתוח את הספר בשטח (B)", "guide", lambda g, kw: g.guide_prev == "field",
+                  line=("mentor", "תמיד בודקים בספר: כמה הנחש מסוכן ומה הוא אוכל.")),
+                Q("c1_rodent", "לתפוס מכרסם - אוכל לנחש בבית", "bag",
+                  lambda g, kw: kw.get("critter") is not None,
+                  line=("mentor", "מכרסם בשק! בבית תוכלו להאכיל בו נחש בטרריום.")),
+                Q("c1_points", "לצבור 100 נקודות", "points", lambda g, kw: g.stage_earned >= TARGET_POINTS),
+                Q("c1_star", "בונוס: לתפוס נחש של 10 נקודות", "bag",
+                  lambda g, kw: _snake(kw).get("points", 0) >= 10, optional=True,
+                  line=("mentor", "נחש נדיר! זה בדיוק מה שזואולוגים מחפשים."))],
+         boss_open=[("mentor", "עבודה מצוינת! קיבלתי דיווח על מערה בקצה המדבר... משהו גדול מתחבא שם."),
+                    ("mentor", "זו אמא הנחשה הגדולה. רווח = מכה עם המקל. כשהיא רועדת - זוזו, היא עומדת "
+                               "לקפוץ!")],
+         end=[("mentor", "{name}, ניצחתם את אמא הנחשה הגדולה! המשלחת הראשונה הושלמה."),
+              ("mentor", "מהיום אתם 'חוקרי שטח'. נתראה בבית - הבא בתור: יער הגשם באפריקה!")]),
+    dict(title="נחשים מעל הראש",
+         home_intro=[("mentor", "ברוכים השבים, {name}! אם תפסתם נחש - שימו אותו בטרריום ליד החלון ונסו להאכיל אותו."),
+                     ("mentor", "המשלחת הבאה: יער הגשם באפריקה. שם הנחשים חיים גם למעלה, על העצים.")],
+         home=[Q("c2_pet", "בונוס: להאכיל נחש בטרריום", "pet_fed", optional=True,
+                 line=("mentor", "הנחש שלכם שבע ומרוצה. זואולוג טוב יודע מה כל נחש אוכל.")),
+               Q("c2_go", "לצאת לאוטו", "leave")],
+         arrive=[("mentor", "יער הגשם! הסתכלו למעלה: זנב שמשתלשל מבין העלים אומר שנחש מחכה שם."),
+                 ("mentor", "אם נחש קופץ עליכם מעץ - אל תיבהלו. רווח, והוא מוצמד.")],
+         night=[("mentor", "לילה ביער. שומעים את הצפרדעים? איפה שיש צפרדעים - יש גם מי שאוכל אותן.")],
+         field=[Q("c2_night", "לחכות ללילה", "night"),
+                Q("c2_drop", "לשרוד נחש שקופץ מעץ (רווח)", "pin",
+                  lambda g, kw: getattr(kw.get("obj"), "ambushed", False),
+                  line=("mentor", "תגובה מהירה! ככה שורדים ביער.")),
+                Q("c2_frog", "לתפוס צפרדע", "bag", lambda g, kw: (kw.get("critter") or {}).get("frog", False),
+                  line=("mentor", "צפרדע! יש נחשים שאוכלים בעיקר צפרדעים - בדקו בספר.")),
+                Q("c2_tree", "לתפוס נחש עצים", "bag", lambda g, kw: _snake(kw).get("arboreal", False),
+                  line=("mentor", "נחש עצים בשק - כל הכבוד!")),
+                Q("c2_points", "לצבור 100 נקודות", "points", lambda g, kw: g.stage_earned >= TARGET_POINTS),
+                Q("c2_star", "בונוס: לתפוס ממבה ירוקה", "bag", lambda g, kw: _snake(kw).get("name") == "ממבה ירוקה",
+                  optional=True, line=("mentor", "ממבה ירוקה! אחד הנחשים המרשימים באפריקה."))],
+         end=[("mentor", "מדהים, {name}! עברתם את יער הגשם."),
+              ("mentor", "דרגה חדשה: מומחי זוחלים. הבא בתור - יער באירופה... ושם יש ציידים.")]),
+    dict(title="ציידים ביער",
+         home_intro=[("mentor", "{name}, באירופה יש ציידים שמניחים מלכודות ברזל. הסתכלו על הרצפה כל הזמן."),
+                     ("mentor", "ואם תמצאו חיה במלכודת - שחררו אותה מהר (T), לפני שהציידים מגיעים.")],
+         home=[Q("c3_pet", "בונוס: להאכיל נחש בטרריום", "pet_fed", optional=True), Q("c3_go", "לצאת לאוטו", "leave")],
+         arrive=[("mentor", "הגעתם. חבר שלי מחכה לכם ליד המדורה ביער - הוא יעזור לכם.")],
+         night=[("mentor", "בלילה קשה לראות מלכודות. לכו לאט, ושימו את הפנס על הרצפה.")],
+         field=[Q("c3_friend", "לפגוש את החבר ליד המדורה", "friend",
+                  line=("friend", "היי! גם אני רוצה להיות זואולוג. יש לי פנס חזק - אני אראה לכם איפה הנחשים.")),
+                Q("c3_night", "לחכות ללילה", "night"),
+                Q("c3_trap", "לשחרר חיה ממלכודת (T)", "trap_free",
+                  line=("mentor", "הצלתם אותה! זואולוגים שומרים על כל בעלי החיים - לא רק על נחשים.")),
+                Q("c3_three", "לתפוס 3 מינים שונים של נחשים", "bag",
+                  lambda g, kw: len(g.story.species.get(g.stage_i, ())) >= 3,
+                  line=("friend", "שלושה מינים! הספר שלנו מתמלא.")),
+                Q("c3_points", "לצבור 100 נקודות", "points", lambda g, kw: g.stage_earned >= TARGET_POINTS),
+                Q("c3_star", "בונוס: לתפוס נחש נמרי", "bag", lambda g, kw: _snake(kw).get("name") == "נחש נמרי",
+                  optional=True, line=("mentor", "נחש נמרי - אחד הנחשים היפים באירופה!"))],
+         end=[("friend", "היה כיף! אני בא איתכם לאמריקה."),
+              ("mentor", "דרגה חדשה, {name}: זואולוגים בכירים. נשארה משלחת אחת - והכי קשה.")]),
+    dict(title="הנחש הנדיר בעולם",
+         home_intro=[("mentor", "{name}, המשלחת האחרונה: המדבר באמריקה - ארץ העכסנים."),
+                     ("mentor", "אומרים שבאי אחד ליד מקסיקו חי הנחש הנדיר בעולם... ואולי יש כאלה גם כאן.")],
+         home=[Q("c4_pet", "בונוס: להאכיל נחש בטרריום", "pet_fed", optional=True), Q("c4_go", "לצאת לאוטו", "leave")],
+         arrive=[("friend", "תקשיבו... שומעים רעשן? זה עכסן - הוא מזהיר אותנו להתרחק."),
+                 ("mentor", "נחשי מלך אוכלים עכסנים, ובואות חונקות. כל נחש כאן שונה - השתמשו בספר!")],
+         night=[("friend", "הלילה! בואו נחפש.")],
+         field=[Q("c4_night", "לחכות ללילה", "night"),
+                Q("c4_rattle", "לתפוס עכסן", "bag", lambda g, kw: "עכסן" in _snake(kw).get("name", ""),
+                  line=("friend", "עכסן בשק! שמעתם איך הרעשן שלו עבד?")),
+                Q("c4_coil", "להשתחרר מנחש חונק (רווח)", "constrict_free",
+                  line=("mentor", "השתחררתם! נחשים חונקים לא ארסיים, אבל הם חזקים מאוד.")),
+                Q("c4_points", "לצבור 100 נקודות", "points", lambda g, kw: g.stage_earned >= TARGET_POINTS),
+                Q("c4_star", "בונוס: למצוא את עכסן סנטה קטלינה", "bag",
+                  lambda g, kw: _snake(kw).get("name") == "עכסן סנטה קטלינה", optional=True,
+                  line=("mentor", "לא ייאמן, {name}! הנחש הנדיר בעולם!"))],
+         boss_open=[("mentor", "שמעתם את זה? משהו גדול רועש בקניון..."),
+                    ("friend", "זה השור הגדול! כשהוא מגרד ברגל - הוא עומד להסתער. זוזו הצידה, ותכו כשהוא "
+                               "מסוחרר.")],
+         end=[("friend", "הצלחנו! ותראו את הנחש הזה... אני לא מכיר אותו!"),
+              ("mentor", "גם אני לא! גיליתם זן חדש של נחש!"),
+              ("mentor", "{name}, מגיע לכם התואר: הזואולוגים המצליחים בעולם. אני כל כך גאה בכם!")]),
+]
+STORY_TRIGGERS = {          # one-time tips from the mentor the first time something happens
+    "bite_harmless": [("mentor", "נשיכה של נחש לא ארסי - כואב, אבל לא מסוכן. שוטפים את הפצע וממשיכים.")],
+    "bite_constrict": [("mentor", "זה נחש חונק - הוא לא ארסי! לחצו רווח שוב ושוב כדי לפרום את הליפופים.")],
+    "bite_mild": [("mentor", "ארס חלש - היד תתנפח קצת ותעבור. לא צריך נסיוב.")],
+    "bite_hemo": [("mentor", "הוכשתם מנחש ארסי! V לנסיוב אם לקחתם אותו. בטבע - מיד לבית חולים!")],
+    "bite_neuro": [("mentor", "ארס עצבי - זה הכי מסוכן! נסיוב עכשיו (V), ואם אין - חבישה (F)!")],
+    "trap_step": [("mentor", "מלכודת! ביער מסתכלים על הרצפה כשהולכים.")],
+    "hunters": [("mentor", "ציידים מתקרבים! שחררו את החיה מהר - T!")],
+    "bonus": [("mentor", "תצפית נדירה מאוד - שווה 200 נקודות!")],
+}
+
+
+class Story:
+    """Story progress: finished missions, one-time tips already shown, species caught per chapter."""
+
+    def __init__(self):
+        self.done = set()
+        self.seen = set()
+        self.species = {}
+
+
+def wrap_text(text, size, width):
+    """Split a Hebrew sentence into lines that fit `width` pixels (word order kept logical)."""
+    words, lines, cur = text.split(), [], ""
+    for w in words:
+        trial = (cur + " " + w).strip()
+        if font(size).size(heb(trial))[0] > width and cur:
+            lines.append(cur)
+            cur = w
+        else:
+            cur = trial
+    if cur:
+        lines.append(cur)
+    return lines
+
+
 # Small animals: snake food for pets, and points (doc: gerbils and jerboas; frogs / kangaroo rats elsewhere).
 CRITTERS = {
     "gerbil": dict(name="גרביל", points=1, food="rodent", color=(196, 160, 112), tail=14, speed=150, hop=False),
@@ -441,12 +610,21 @@ def capsule(surf, color, a, b, w):
     aa_circle(surf, color, b, w / 2)
 
 
+def opaque_surface(size):
+    """Solid (no alpha) surface. A bare pygame.Surface(size) copies the display's format, and on macOS that
+    includes an alpha channel - shadows and anti-aliased shapes drawn onto it then punch see-through boxes."""
+    return pygame.Surface(size, 0, 32)
+
+
 @lru_cache(maxsize=128)
 def soft_blob(w, h, alpha=110, color=(0, 0, 0)):
     """Blurred ellipse (blur = draw small, smooth-scale up). Used for soft shadows and glows."""
     pad = int(max(w, h) * 0.3) + 6
     size = (w + pad * 2, h + pad * 2)
     big = pygame.Surface(size, pygame.SRCALPHA)
+    # Transparent pixels must carry the blob's own colour: smoothscale blends RGB too, so the default
+    # transparent BLACK would bleed into a white/warm blob and leave a dark rim (clouds, steam, lamp glows).
+    big.fill((*color, 0))
     pygame.draw.ellipse(big, (*color, alpha), (pad, pad, w, h))
     # Shrink, then grow back in 2x steps: repeated bilinear passes give a smooth blur without stair steps.
     # q keeps a few transparent pixels of padding in the small image so the blur never hits the edge.
@@ -481,7 +659,9 @@ def _panel_surf(w, h, alpha, radius):
     pygame.draw.rect(p, (255, 255, 255, 34), p.get_rect(), 1, border_radius=radius)
     top = p.get_rect().inflate(-2, -h // 2)
     top.top = 1
-    pygame.draw.rect(p, (255, 255, 255, 10), top, border_radius=radius)
+    gloss = pygame.Surface(top.size, pygame.SRCALPHA)     # blended on top (drawing it directly would REPLACE
+    pygame.draw.rect(gloss, (255, 255, 255, 10), gloss.get_rect(), border_radius=radius)   # the panel's alpha)
+    p.blit(gloss, top.topleft)
     return p
 
 
@@ -538,7 +718,7 @@ def bar(surf, rect, frac, color, back=(34, 22, 22), rtl=False):
 # ---------------------------------------------------------------- textures ---
 def noise_layer(w, h, cell, rng):
     cw, ch = int(w / cell) + 3, int(h / cell) + 3
-    small = pygame.Surface((cw, ch))
+    small = opaque_surface((cw, ch))
     for y in range(ch):
         for x in range(cw):
             v = rng.randint(0, 255)
@@ -548,7 +728,7 @@ def noise_layer(w, h, cell, rng):
 
 def fbm(w, h, rng, cells):
     """Grey multi-octave value noise: big soft shapes plus finer detail."""
-    out = pygame.Surface((w, h))
+    out = opaque_surface((w, h))
     for i, cell in enumerate(cells):
         layer = noise_layer(w, h, cell, rng)
         layer.set_alpha(255 if i == 0 else int(255 / (i + 1.4)))
@@ -567,7 +747,7 @@ def tint_noise(surf, rng, cells, tint, rect=None):
 def add_grain(surf, rng, amt=14):
     w, h = surf.get_size()
     for flag in (pygame.BLEND_RGB_ADD, pygame.BLEND_RGB_SUB):
-        tile = pygame.Surface((128, 128))
+        tile = opaque_surface((128, 128))
         for y in range(128):
             for x in range(128):
                 v = rng.randint(0, amt)
@@ -665,7 +845,7 @@ def build_desert_bg(st):
     """Returns (texture, obstacles) - obstacles are (centre, radius) circles for big rocks and cacti."""
     rng = random.Random(st["seed"])  # fixed seed so the map is the same every playthrough
     obstacles = []
-    bg = pygame.Surface((WORLD_W, WORLD_H))
+    bg = opaque_surface((WORLD_W, WORLD_H))
     bg.fill(shade(st["sand"], 0.8))
     tint_noise(bg, rng, (520, 200, 70, 22), (96, 82, 58))
 
@@ -853,7 +1033,7 @@ def build_canopy(r, pal, rng, conifer):
 def build_forest_bg(pal, seed):
     """Returns (texture, trees, obstacles). Canopies are separate sprites drawn above the player."""
     rng = random.Random(seed)
-    bg = pygame.Surface((WORLD_W, WORLD_H))
+    bg = opaque_surface((WORLD_W, WORLD_H))
     bg.fill(pal["soil"])
     tint_noise(bg, rng, (480, 180, 60, 20), (54, 44, 30))
     for _ in range(46):
@@ -1023,10 +1203,10 @@ def build_house():
     """Static part of the 3/4-view room: back wall (windows, wainscot, clock, pegboard), wall tops,
     plank floor, rug and daylight. Furniture is drawn per frame so people can walk in front of / behind it."""
     rng = random.Random(3)
-    s = pygame.Surface((WIDTH, HEIGHT))
+    s = opaque_surface((WIDTH, HEIGHT))
     s.fill((34, 28, 24))
     room = pygame.Rect(80, HOUSE_WALL_Y, 940, 670 - HOUSE_WALL_Y)
-    floor = pygame.Surface(room.size)
+    floor = opaque_surface(room.size)
     ph = 26
     for y in range(0, room.h, ph):
         x = -rng.randint(0, 200)
@@ -1388,10 +1568,10 @@ ARENAS = {
 def build_arena(arena, kind):
     cfg = ARENAS[kind]
     rng = random.Random(cfg["seed"])
-    s = pygame.Surface((WIDTH, HEIGHT))
+    s = opaque_surface((WIDTH, HEIGHT))
     s.fill(cfg["dark"])
     tint_noise(s, rng, (260, 90, 30, 10), cfg["dark_tint"])
-    floor = pygame.Surface(arena.size)
+    floor = opaque_surface(arena.size)
     floor.fill(cfg["floor"])
     tint_noise(floor, rng, (220, 80, 26, 9), cfg["tint"])
     for _ in range(26):                         # trampled dusty patches
@@ -1478,7 +1658,7 @@ def build_vignette(strength=170):
 
 def vertical_gradient(w, h, stops):
     """stops: [(t, color), ...] with t from 0 (top) to 1 (bottom)."""
-    s = pygame.Surface((w, h))
+    s = opaque_surface((w, h))
     for y in range(h):
         t = y / max(1, h - 1)
         for (t0, c0), (t1, c1) in zip(stops, stops[1:]):
@@ -1512,7 +1692,7 @@ def build_drive_layers():
             pygame.draw.lines(surf, rim, False, [(x, y + 1) for x, y in ridge], 2)
         layers.append((surf, speed))
 
-    road = pygame.Surface((WIDTH, 116))
+    road = opaque_surface((WIDTH, 116))
     road.fill((58, 56, 58))
     tint_noise(road, rng, (90, 24, 6), (26, 24, 24))
     add_grain(road, rng, 14)
@@ -1522,7 +1702,7 @@ def build_drive_layers():
     pygame.draw.rect(road, (232, 228, 214), (0, 6, WIDTH, 3))
     pygame.draw.rect(road, (232, 228, 214), (0, road.get_height() - 9, WIDTH, 3))
 
-    ground = pygame.Surface((WIDTH, HEIGHT - 544))
+    ground = opaque_surface((WIDTH, HEIGHT - 544))
     ground.fill((206, 170, 118))
     tint_noise(ground, rng, (160, 50, 14), (40, 32, 22))
     add_grain(ground, rng, 14)
@@ -1901,10 +2081,13 @@ PERSON_HAND_Y = 26      # flashlight / hook height above the feet, for the light
 
 def draw_person(surf, sp, f, walk=0.0, moving=0.0, shirt=(156, 142, 100), hat=(182, 156, 104),
                 pack=(66, 74, 46), hook=False, light=False, swing=0.0, hurt=0.0, cap=False, poison=0.0,
-                poison_kind=None, constrict=None, scale=1.0):
+                poison_kind=None, constrict=None, scale=1.0, hair=(74, 52, 36), bun=False, glasses=False,
+                coat=None):
     """3/4-view person standing at sp (= feet): legs, boots, shirt, backpack, arms, a face, and a
     wide-brim hat (or a cap). The body turns to the nearest of 4 directions; the arms aim exactly at f.
-    scale enlarges the whole figure (used indoors, where the camera is closer)."""
+    scale enlarges the whole figure (used indoors, where the camera is closer).
+    Character options: hat=None (bare head showing the hair), bun (hair tied up), glasses,
+    coat (long open coat over the shirt), pack=None (no backpack)."""
     k = scale
     sp, f = V(sp), V(f)
     if f.length_squared() < 1e-6:
@@ -1916,6 +2099,7 @@ def draw_person(surf, sp, f, walk=0.0, moving=0.0, shirt=(156, 142, 100), hat=(1
     pants, boot = (92, 82, 62), (46, 36, 28)
     skin, skin_dark = SKIN, shade(SKIN, 0.82)
     shirt_dark = shade(shirt, 0.72)
+    sleeve = shade(coat, 0.8) if coat else shirt_dark
     bob = abs(math.sin(walk)) * 1.5 * moving
 
     def O(x, y):                                        # offset from the feet, scaled
@@ -1951,6 +2135,8 @@ def draw_person(surf, sp, f, walk=0.0, moving=0.0, shirt=(156, 142, 100), hat=(1
                 pygame.draw.aaline(surf, (150, 130, 100), foot + V(-2, -2) * k, foot + V(2, -2) * k)
 
     def backpack(front):
+        if pack is None:
+            return
         if facing == "up" and front:
             r = pygame.Rect(0, 0, 18 * k, 20 * k)
             r.center = (chest.x, chest.y + 1 * k)
@@ -1966,11 +2152,28 @@ def draw_person(surf, sp, f, walk=0.0, moving=0.0, shirt=(156, 142, 100), hat=(1
 
     def torso():
         w = 7.5 if side else 10
+        if coat:                                 # long open coat reaching mid-thigh, shirt showing in front
+            coat_dark = shade(coat, 0.7)
+            aa_poly(surf, coat_dark, E(chest + V(0, 5) * k, V(0, 1), 17, w + 2.5, 18))
+            aa_poly(surf, coat, E(chest + V(-0.6, 4) * k, V(0, 1), 15.8, w + 1.2, 18))
+            if facing == "down":
+                aa_poly(surf, shirt, E(chest + V(0, -3) * k, V(0, 1), 9, 3.6, 14))
+                for kk in (-1, 1):               # lapels and patch pockets
+                    pygame.draw.aaline(surf, coat_dark, chest + V(kk * 1.5, -11) * k, chest + V(kk * 4.5, 8) * k)
+                    pygame.draw.aaline(surf, coat_dark, chest + V(kk * 4.5, 8) * k, chest + V(kk * 1, 18) * k)
+                    pocket = pygame.Rect(0, 0, 5 * k, 4.5 * k)
+                    pocket.center = (chest.x + kk * 7 * k, chest.y + 10 * k)
+                    pygame.draw.rect(surf, coat_dark, pocket, 1, border_radius=max(1, int(k)))
+                if k > 1.3:                      # pen in the breast pocket
+                    line((40, 70, 140), chest + V(-6.5, -6) * k, chest + V(-6.5, -2) * k, 1.2)
+            elif side:
+                pygame.draw.aaline(surf, coat_dark, chest + V(sx * 4, -10) * k, chest + V(sx * 5, 17) * k)
+            return
         aa_poly(surf, shirt_dark, E(chest, V(0, 1), 12, w + 1.5, 18))
         aa_poly(surf, shirt, E(chest + V(-1 if not side else -sx * 0.5, -1) * k, V(0, 1), 10.5, w, 18))
         line((70, 52, 36), (chest.x - w * k, hip.y - 2 * k), (chest.x + w * k, hip.y - 2 * k), 3)      # belt
         if facing == "down":                     # backpack straps + shirt placket + pocket
-            for kk in (-1, 1):
+            for kk in (-1, 1) if pack is not None else ():
                 line(shade(pack, 0.9), chest + V(kk * 6, -10) * k, chest + V(kk * 5, 6) * k, 2)
             pygame.draw.aaline(surf, shirt_dark, chest + V(0, -8) * k, chest + V(0, 9) * k)
             if k > 1.3:
@@ -1995,7 +2198,7 @@ def draw_person(surf, sp, f, walk=0.0, moving=0.0, shirt=(156, 142, 100), hat=(1
                 hand = shoulder + V(math.sin(walk + (0 if kk == 1 else math.pi)) * 5 * moving * (sx if side else 0.4),
                                     13) * k
             elbow = shoulder.lerp(hand, 0.5) + V(kk * 2 if not side else 0, 1) * k
-            capsule(surf, shirt_dark, shoulder, elbow, 6 * k)
+            capsule(surf, sleeve, shoulder, elbow, 6 * k)
             capsule(surf, skin_dark, elbow, hand, 4.5 * k)
             if holds_hook:
                 rt = V(-tool_dir.y, tool_dir.x)
@@ -2019,7 +2222,20 @@ def draw_person(surf, sp, f, walk=0.0, moving=0.0, shirt=(156, 142, 100), hat=(1
     def head_and_hat():
         aa_circle(surf, skin_dark, head, 8.5 * k)
         aa_circle(surf, skin, head + V(-0.5, -0.5) * k, 7.8 * k)
-        hair = (74, 52, 36)
+        hair_dark = shade(hair, 0.75)
+        if hat is None:                          # bare head: the hair itself is visible
+            if facing == "up":
+                aa_poly(surf, hair_dark, E(head, V(0, 1), 8.6, 8.6, 18))
+                aa_poly(surf, hair, E(head + V(-0.4, -0.6) * k, V(0, 1), 7.9, 7.9, 18))
+            elif facing == "down":
+                for kk in (-1, 1):               # locks framing the face
+                    aa_poly(surf, hair_dark, E(head + V(kk * 7.2, -0.5) * k, V(0, 1), 4.6, 2.2, 12))
+                aa_poly(surf, hair_dark, E(head + V(0, -5) * k, V(1, 0), 8.8, 4.4, 18))
+                aa_poly(surf, hair, E(head + V(-0.4, -5.6) * k, V(1, 0), 8.2, 3.8, 18))
+                pygame.draw.aaline(surf, hair_dark, head + V(1, -9) * k, head + V(-2, -2.6) * k)   # side parting
+            else:
+                aa_poly(surf, hair_dark, E(head + V(-sx * 1.2, -4.2) * k, V(1, 0), 8.6, 4.6, 16))
+                aa_poly(surf, hair, E(head + V(-sx * 1.5, -4.8) * k, V(1, 0), 7.8, 3.8, 16))
         if facing == "up":
             aa_poly(surf, hair, E(head + V(0, 1) * k, V(0, 1), 7, 7.5, 14))
         elif facing == "down":
@@ -2035,7 +2251,23 @@ def draw_person(surf, sp, f, walk=0.0, moving=0.0, shirt=(156, 142, 100), hat=(1
             aa_circle(surf, (30, 24, 20), head + V(sx * 3.5, 0) * k, 1.4 * k)
             aa_circle(surf, skin, head + V(sx * 7.6, 2) * k, 2 * k)                  # nose in profile
             aa_circle(surf, skin_dark, head + V(-sx * 1, 1) * k, 1.8 * k)            # ear
-        if cap:
+        if glasses and facing != "up":
+            frame = (40, 34, 30)
+            if facing == "down":
+                for kk in (-1, 1):                # thin round frames, eyes visible through them
+                    gfx.aacircle(surf, int(head.x + kk * 3.2 * k), int(head.y + 0.5 * k), max(2, int(3 * k)), frame)
+                pygame.draw.aaline(surf, frame, head + V(-0.2, 0.2) * k, head + V(0.2, 0.2) * k)
+            else:
+                lens = head + V(sx * 4, 0.3) * k
+                gfx.aacircle(surf, int(lens.x), int(lens.y), max(2, int(2.6 * k)), frame)
+                line(frame, lens - V(sx * 2.6, 0) * k, head + V(-sx * 1, 0) * k, 0.8)      # arm to the ear
+        if hat is None:
+            if bun:                              # hair tied up in a bun on the crown
+                b = head + (V(0, -8.5) if not side else V(-sx * 5.5, -7)) * k
+                aa_circle(surf, hair_dark, b, 4.4 * k)
+                aa_circle(surf, hair, b + V(-0.5, -0.5) * k, 3.7 * k)
+                aa_circle(surf, shade(hair, 1.12), b + V(-1.3, -1.4) * k, 1.4 * k)
+        elif cap:
             dome = head + V(0, -4) * k
             aa_poly(surf, shade(hat, 0.65), E(dome, V(1, 0), 9, 5.5, 16))
             aa_poly(surf, hat, E(dome + V(-0.5, -1) * k, V(1, 0), 8.5, 4.5, 16))
@@ -2265,7 +2497,7 @@ def build_world_map():
     for lat in range(-45, 80, 15):
         pygame.draw.line(grid, (255, 255, 255, 26), geo(MAP_LON[0], lat), geo(MAP_LON[1], lat))
     s.blit(grid, (0, 0))
-    land = pygame.Surface((WIDTH, HEIGHT))
+    land = opaque_surface((WIDTH, HEIGHT))
     land.fill((206, 186, 136))
     tint_noise(land, rng, (160, 50, 14), (40, 46, 26))
     mask = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
@@ -2406,6 +2638,7 @@ class Snake:
         # Design doc: every snake has 50-100 HP. Unused in stage 1, kept for later combat.
         self.hp = random.randint(50, 100)
         self.trail = Trail(self.pos, self.heading, species["length"])
+        self.ambushed = False                  # dropped from a tree onto the player
         self.coil_a0 = random.uniform(0, math.tau)
         self.seed = random.random() * 100
 
@@ -2735,12 +2968,12 @@ class BabySnake:
 
 # ---------------------------------------------------------------- house items ---
 HOUSE_ITEMS = {
-    "boots": dict(label="נעלי טיולים", pos=(210, 210), required=True),
+    "boots": dict(label="נעלי טיולים", pos=(455, 628), required=True),
     "bag": dict(label="שק לנחשים", pos=(250, 520), required=True),
     "hook": dict(label="מקל נחשים", pos=(830, 520), required=True),
     "book": dict(label="ספר זיהוי נחשים", pos=(900, 170), required=False),
     "medkit": dict(label="ערכת עזרה ראשונה", pos=(700, 560), required=False),
-    "antivenom": dict(label="נסיוב נגד ארס", pos=(400, 560), required=False),
+    "antivenom": dict(label="נסיוב נגד ארס", pos=(905, 390), required=False),
 }
 HOUSE_DOOR = V(550, 640)
 HOUSE_RECTS = [pygame.Rect(r) for r in (
@@ -2862,6 +3095,7 @@ def draw_vial_icon(surf, top, s=1.0):
 class Game:
     def __init__(self, screen):
         self.screen = screen
+        self.player_name = ""                 # asked once on launch; kept when replaying after R
         self.clock = pygame.time.Clock()
         self.time = 0.0
         self.mouse_t = -99.0                  # last time the mouse was used (for facing)
@@ -2875,7 +3109,7 @@ class Game:
             self.guide_credits = {}           # no photos downloaded: the book draws the snake instead
         self.darkness = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
         self.shadow_layer = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
-        self.tint = pygame.Surface((WIDTH, HEIGHT))
+        self.tint = opaque_surface((WIDTH, HEIGHT))
         self.house_bg = build_house()
         self.worlds = {}                      # stage index -> (texture, obstacles, trees); built on first visit
         self.arena = pygame.Rect(60, 90, WIDTH - 120, HEIGHT - 150)
@@ -2908,7 +3142,13 @@ class Game:
         self.snakes, self.critters, self.traps, self.trees = [], [], [], []
         self.cave = None
         self.timer = 0.0
+        self.story = None                      # Story() in story mode, None in free play
+        self.dialog, self.dialog_chars = deque(), 0.0
+        self.title_choice = 0
+        self.quests_open, self.quests_roll = False, 0.0      # mission log: Tab rolls it open / closed
         self.start_title()
+        if not self.player_name:               # first launch: ask the player's name before the title screen
+            self.state = "name"
 
     def start_title(self):
         """Start screen: the Asia desert at golden hour with real snakes slithering through it."""
@@ -2941,6 +3181,8 @@ class Game:
             p.antivenom = ANTIVENOM_DOSES
         self.pet_fed = False
         self.stage_earned = 0
+        if self.story:
+            self.story_once(f"intro{self.stage_i}", self.story_chapter()["home_intro"])
         if self.stage_i == 0:
             self.say("התארגנו לטיול! אספו ציוד עם Enter", 5)
         else:
@@ -2985,6 +3227,8 @@ class Game:
         else:
             self.friend = None
         self.cam = self.camera()
+        if self.story:
+            self.story_once(f"arrive{self.stage_i}", self.story_chapter()["arrive"])
         where = "למדבר" if st["biome"] == "desert" else "ליער"
         tip = " זהירות ממלכודות של ציידים!" if st["traps"] else ""
         self.say(f"הגענו {where}. מחכים ללילה - אז הנחשים יוצאים.{tip}", 5)
@@ -3047,8 +3291,34 @@ class Game:
     def handle_key(self, key):
         if key == pygame.K_ESCAPE and self.state != "guide":
             pygame.event.post(pygame.event.Event(pygame.QUIT))
-        if self.state == "title":
+        if self.dialog:                        # a conversation is open: Enter/Space continue, Tab skips it
             if key in (pygame.K_RETURN, pygame.K_SPACE):
+                if self.dialog_chars < len(self.dialog[0][1]):
+                    self.dialog_chars = 1e9
+                else:
+                    self.dialog.popleft()
+                    self.dialog_chars = 0.0
+            elif key == pygame.K_TAB:
+                self.dialog.clear()
+            return
+        if key == pygame.K_TAB and self.story and self.state in ("house", "field"):
+            self.quests_open = not self.quests_open
+            return
+        if self.state == "name":
+            if key in (pygame.K_RETURN, pygame.K_KP_ENTER):
+                self.player_name = self.player_name.strip()
+                if self.player_name:
+                    self.state = "title"
+            elif key == pygame.K_BACKSPACE:
+                self.player_name = self.player_name[:-1]
+            return
+        if self.state == "title":
+            if key in (pygame.K_UP, pygame.K_DOWN, pygame.K_LEFT, pygame.K_RIGHT, pygame.K_w, pygame.K_s):
+                self.title_choice = 1 - self.title_choice
+            elif key in (pygame.K_1, pygame.K_2):
+                self.title_choice = key - pygame.K_1
+            elif key in (pygame.K_RETURN, pygame.K_SPACE):
+                self.story = Story() if self.title_choice == 0 else None
                 self.start_house()
             return
         if self.state == "guide":
@@ -3101,6 +3371,53 @@ class Game:
         self.start_house()
         self.say(f"דילוג סודי! עברתם לשלב {self.stage_i + 1}: {self.stage['title']}", 4)
 
+    # ------------------------------------------------------------ story mode
+    def talk(self, lines):
+        for speaker, text in lines or ():
+            self.dialog.append((speaker, self.personal(text)))
+
+    def personal(self, text):
+        """Fill the player's name into a dialogue line ('{name}'), tidying up if no name was given."""
+        if self.player_name:
+            return text.replace("{name}", self.player_name)
+        return text.replace(" {name}", "").replace("{name}, ", "").replace("{name}", "")
+
+    def story_once(self, key, lines):
+        if self.story and key not in self.story.seen:
+            self.story.seen.add(key)
+            self.talk(lines)
+
+    def story_chapter(self):
+        return STORY[self.stage_i]
+
+    def story_quests(self, phase=None):
+        if not self.story:
+            return []
+        if phase is None:
+            here = self.guide_prev if self.state == "guide" else self.state
+            phase = "home" if here == "house" else "field"
+        return self.story_chapter()[phase]
+
+    def story_ready(self, phase="field"):
+        return all(q["id"] in self.story.done for q in self.story_quests(phase) if not q["optional"])
+
+    def story_event(self, name, **kw):
+        """Something happened in the game: tick off any mission it completes."""
+        if not self.story:
+            return
+        ch = self.story_chapter()
+        finished = False
+        for q in ch["home"] + ch["field"]:
+            if q["id"] in self.story.done or q["event"] != name or not q["test"](self, kw):
+                continue
+            self.story.done.add(q["id"])
+            finished = True
+            self.say(f"משימה הושלמה: {q['text']}", 3)
+            if q["line"]:
+                self.talk([q["line"]])
+        if finished and self.state == "field":
+            self.check_goal()
+
     def open_guide(self):
         p = self.player
         if "book" not in p.inventory:
@@ -3112,6 +3429,7 @@ class Game:
         else:
             self.guide_i = self.guide_list.index(self.stage["species"][0])
         self.guide_prev, self.state = self.state, "guide"
+        self.story_event("guide")
 
     def guide_key(self, key):
         n = len(self.guide_list)
@@ -3174,6 +3492,7 @@ class Game:
     def add_points(self, n):
         self.player.points += n
         self.stage_earned += n
+        self.story_event("points")
 
     def house_interact(self):
         p = self.player
@@ -3189,6 +3508,7 @@ class Game:
                     self.say(f"לקחת נסיוב: V = עוצר הרעלה מהכשה ({ANTIVENOM_DOSES} מנות, מתמלא בבית)", 5)
                 else:
                     self.say(f"לקחת: {HOUSE_ITEMS[key]['label']}")
+                self.story_event("pickup", item=key)
                 return
         if p.pos.distance_to(TERRARIUM) < 100:
             self.terrarium_interact()
@@ -3199,8 +3519,13 @@ class Game:
             if missing:
                 self.say("חסר: " + ", ".join(missing))
             else:
+                if self.story and not all(q["id"] in self.story.done for q in self.story_quests("home")
+                                          if not q["optional"] and q["event"] != "leave"):
+                    self.say("השלימו קודם את המשימות בבית (ברשימה למעלה)")
+                    return
                 if "book" not in p.inventory:
                     self.say("יוצאים בלי ספר - לא תדעו איזה נחש מצאתם")
+                self.story_event("leave")
                 self.load_world()          # build the stage's world now, so the trip covers the wait
                 self.start_travel([("drive_out", 2.0), ("flight", 4.0), ("drive_in", 2.0)], self.start_field)
 
@@ -3227,6 +3552,7 @@ class Game:
             else:
                 p.food[diet] -= 1
             self.pet_fed = True
+            self.story_event("pet_fed")
             p.points += PET_FEED_POINTS
             self.say(f"{name} אכל {FOOD_NAMES[diet]}! +{PET_FEED_POINTS} נקודות", 4)
         elif "book" in p.inventory:
@@ -3252,6 +3578,7 @@ class Game:
                 self.start_boss()
             elif self.friend and not self.friend.joined and p.pos.distance_to(self.friend.pos) < 80:
                 self.friend.joined = True
+                self.story_event("friend")
                 self.say("החבר: היי! אני אבוא איתך ואראה לך איפה יש נחשים", 4)
             else:
                 self.try_pickup()
@@ -3268,10 +3595,12 @@ class Game:
             if p.constrict_taps >= CONSTRICT_TAPS:
                 p.constrict = 0.0
                 p.yell("השתחררתי!")
+                self.story_event("constrict_free")
                 self.say("פרמתם את הליפופים! עכשיו E לשק")
         elif key == pygame.K_SPACE and p.held and p.held.state == "striking":
             p.held.state = "held"
             self.say("הצמדתם את הראש עם המקל - לא הוכשתם!")
+            self.story_event("pin", snake=p.held.sp, obj=p.held)
         elif key == pygame.K_t:
             self.release_trap()
 
@@ -3307,7 +3636,7 @@ class Game:
             s.state = "held"
             self.say(f"תפסתם {s.look['name']}! E - לשק")
         elif random.random() < BITE_ATTEMPT_CHANCE:
-            s.state, s.strike_timer = "striking", STRIKE_WINDOW
+            s.state, s.strike_timer = "striking", STRIKE_WINDOW * (STORY_ASSIST["strike"] if self.story else 1)
             self.say("הנחש מנסה להכיש! מהר - רווח!", 1.5)
         else:
             s.state = "held"
@@ -3323,6 +3652,7 @@ class Game:
             p.food[food] = p.food.get(food, 0) + 1
             p.animals.append(h.look["name"])
             self.add_points(h.look["points"])
+            self.story_event("bag", critter=h.look)
             self.say(f"{h.look['name']} בשק! +{h.look['points']} (אפשר להאכיל בו נחש בטרריום)")
         else:
             self.snakes.remove(h)
@@ -3336,12 +3666,29 @@ class Game:
                      "eating": " + בונוס טורף!"}.get(h.bonus, "")
             diet = f" ({BITES[h.sp['bite']]['label']}, אוכל {FOOD_NAMES[h.sp['diet']]})" if book else ""
             self.say(f"{name} בשק! +{gained}{extra}{diet}", 4 if h.bonus else 3)
+            if self.story:
+                self.story.species.setdefault(self.stage_i, set()).add(h.sp["name"])
+                if h.bonus:
+                    self.story_once("bonus", STORY_TRIGGERS["bonus"])
+            self.story_event("bag", snake=h.sp)
         self.check_goal()
 
     def check_goal(self):
-        if self.stage_earned < TARGET_POINTS or self.goal_done:
+        if self.goal_done or self.state != "field":
+            return
+        if self.story:
+            if not self.story_ready():
+                if self.stage_earned >= TARGET_POINTS:
+                    self.story_once(f"nag{self.stage_i}", [("mentor", "יש לכם 100 נקודות - עכשיו השלימו את שאר "
+                                                                      "המשימות ברשימה, ואז נמשיך.")])
+                return
+        elif self.stage_earned < TARGET_POINTS:
             return
         self.goal_done = True
+        if self.story and self.stage["boss"]:
+            self.talk(self.story_chapter()["boss_open"])
+        elif self.story:
+            self.talk(self.story_chapter()["end"])
         if self.stage["boss"]:
             self.cave = V(WORLD_W - 260, WORLD_H - 240)
             self.bg = self.base_bg.copy()
@@ -3365,6 +3712,7 @@ class Game:
         self.alert = None
         self.add_points(a["points"])
         self.say(f"שחררתם את ה{a['name']} מהמלכודת! +{a['points']}")
+        self.story_event("trap_free")
         self.check_goal()
 
     def hook_attack(self):
@@ -3388,9 +3736,12 @@ class Game:
         self.time += dt
         self.msg_timer = max(0, self.msg_timer - dt)
         p = self.player
+        if self.dialog:
+            self.dialog_chars += dt * 55       # typewriter
+            return
         if self.state == "guide":
             return
-        if self.state == "title":
+        if self.state in ("title", "name"):
             for sn in self.title_snakes:
                 sn.update(dt, self.title_area)
         elif self.state == "house":
@@ -3420,6 +3771,8 @@ class Game:
                 b.update(dt, p)
             if self.boss.hp <= 0:
                 self.state = "won" if self.stage_i == len(STAGES) - 1 else "clear"
+                if self.story:
+                    self.talk(self.story_chapter()["end"])
         if p.hp <= 0 and self.state not in ("dead", "won", "clear"):
             self.state = "dead"
 
@@ -3438,6 +3791,7 @@ class Game:
                 t.closed = True
                 p.hurt(TRAP_DAMAGE)
                 p.stuck = 1.2
+                self.story_once("trap_step", STORY_TRIGGERS["trap_step"])
                 self.say(f"דרכתם על מלכודת! -{TRAP_DAMAGE} חיים. הסתכלו על הרצפה", 3)
         for r in self.runners:
             r[1] += r[2] * 260 * dt
@@ -3454,6 +3808,9 @@ class Game:
                 for _ in range(4):
                     self.spawn_critter()
                 self.say("לילה! הנחשים יצאו. חפשו עם הפנס (העכבר)", 5)
+                if self.story:
+                    self.story_once(f"night{self.stage_i}", self.story_chapter()["night"])
+                self.story_event("night")
             return
         if len(self.snakes) + self.hidden_count() < MAX_SNAKES and random.random() < dt * 0.4:
             self.spawn_snake()
@@ -3486,6 +3843,9 @@ class Game:
         dmg = BITES[kind]["dmg"] or sp["venom"]
         if kind == "neuro":
             dmg = int(sp["venom"] * 0.7)          # little local pain - the danger is what comes next
+        if self.story:
+            dmg = max(1, round(dmg * STORY_ASSIST["damage"]))
+            self.story_once("bite_" + kind, STORY_TRIGGERS["bite_" + kind])
         p.hurt(dmg)
         p.pos -= p.facing * 10                    # flinch back
         cure = "V לנסיוב!" if p.antivenom else "אין נסיוב - חבשו (F) או קנו חיים (H)"
@@ -3519,7 +3879,9 @@ class Game:
             if t["hidden"] and p.pos.distance_to(t["pos"]) < t["canopy"] * 0.6:
                 s = Snake(t["hidden"], p.pos + p.facing * 30, bonus_ok=False)
                 t["hidden"] = None
-                s.state, s.strike_timer = "striking", STRIKE_WINDOW + 0.25
+                s.state, s.strike_timer = "striking", (STRIKE_WINDOW + 0.25) * (
+                    STORY_ASSIST["strike"] if self.story else 1)
+                s.ambushed = True
                 self.snakes.append(s)
                 p.held = s
                 self.ambush_cd = 3.0
@@ -3534,6 +3896,7 @@ class Game:
                 if t.animal and t.pos.distance_to(p.pos) < 190:
                     self.alert = dict(trap=t, t=HUNTER_TIME,
                                       dirs=[V(1, 0).rotate(random.uniform(0, 360)) for _ in range(2)])
+                    self.story_once("hunters", STORY_TRIGGERS["hunters"])
                     self.say(f"ציידים שמעו את המלכודת! שחררו את ה{TRAP_ANIMALS[t.animal]['name']} מהר - T", 3)
                     break
         if self.alert:
@@ -3568,13 +3931,16 @@ class Game:
     # ----------------------------------------------------------------- draw
     def draw(self):
         s = self.screen
-        {"title": self.draw_title, "guide": self.draw_guide, "house": self.draw_house, "travel": self.draw_travel, "field": self.draw_field, "cage": self.draw_cage,
+        {"title": self.draw_title, "name": self.draw_name, "guide": self.draw_guide, "house": self.draw_house, "travel": self.draw_travel, "field": self.draw_field, "cage": self.draw_cage,
          "boss": self.draw_boss, "clear": self.draw_clear, "dead": self.draw_end, "won": self.draw_end}[self.state]()
         s.blit(self.vignette, (0, 0))
         if self.state in ("house", "field", "boss"):
             self.draw_hud()
-        if self.msg_timer > 0 and self.state not in ("dead", "won", "clear", "cage", "travel", "title", "guide"):
+        if self.msg_timer > 0 and not self.dialog and self.state not in (
+                "dead", "won", "clear", "cage", "travel", "title", "name", "guide"):
             self.draw_toast()
+        if self.dialog:
+            self.draw_dialog()
         pygame.display.flip()
 
     def draw_lighting(self, origin, facing, ambient, alpha, extra=()):
@@ -3742,7 +4108,91 @@ class Game:
                             (230, 230, 230))
         blit_center(s, nav, (WIDTH / 2, book.bottom + 22))
 
-    def draw_title(self):
+    def handle_text(self, text):
+        """Typed characters (pygame TEXTINPUT, so Hebrew keyboards work too) - only used by the name screen."""
+        if self.state == "name":
+            text = "".join(ch for ch in text if ch.isprintable())
+            self.player_name = (self.player_name + text).lstrip()[:NAME_MAX]
+
+    def draw_dialog(self):
+        """Conversation box: speaker portrait (3/4 figure, close-up), name, typewriter text."""
+        s = self.screen
+        speaker, text = self.dialog[0]
+        who = SPEAKERS[speaker]
+        box = pygame.Rect(40, HEIGHT - 186, WIDTH - 80, 170)
+        panel(s, box, 255, 16)
+        portrait = pygame.Rect(box.right - 156, box.top + 14, 140, 142)
+        pygame.draw.rect(s, (30, 26, 22), portrait.inflate(6, 6), border_radius=14)
+        s.blit(vertical_gradient(portrait.w, portrait.h, [(0, (150, 190, 214)), (1, (226, 206, 160))]), portrait)
+        s.set_clip(portrait)
+        draw_person(s, (portrait.centerx, portrait.bottom + 64), V(0, 1), 0, 0, scale=2.6,
+                    hook=speaker != "mentor", **who["look"])
+        s.set_clip(None)
+        pygame.draw.rect(s, (196, 160, 80), portrait.inflate(6, 6), 2, border_radius=14)
+        if speaker == "mentor" and self.state in ("field", "boss", "clear", "won"):   # she's on the phone
+            ph = pygame.Rect(portrait.left + 6, portrait.top + 6, 18, 30)
+            pygame.draw.rect(s, (30, 30, 34), ph, border_radius=4)
+            pygame.draw.rect(s, (120, 200, 230), ph.inflate(-6, -10), border_radius=2)
+        name = text_outlined(self.player_name if speaker == "you" and self.player_name else who["name"], T_MSG, GOLD)
+        right = portrait.left - 18
+        s.blit(name, name.get_rect(topright=(right, box.top + 12)))
+        lines = wrap_text(text, T_LABEL + 1, right - (box.left + 24))
+        left = int(self.dialog_chars)
+        y = box.top + 50
+        for line in lines:
+            shown = line[:max(0, left)]
+            left -= len(line) + 1
+            if shown:
+                img = _text(shown, T_LABEL + 1, (240, 236, 226))
+                s.blit(img, img.get_rect(topright=(right, y)))
+            y += 28
+        more = len(self.dialog) - 1
+        hint = "Enter - המשך" + (f" ({more})" if more else "") + " · Tab - דילוג"
+        img = text_outlined(hint, T_HINT, (200, 200, 200))
+        s.blit(img, img.get_rect(bottomleft=(box.left + 18, box.bottom - 10)))
+
+    def draw_quests(self, top):
+        """Mission log under the stage panel (story mode). Rolled up it shows only the chapter, progress and
+        the next mission; Tab rolls the full checklist down (animated) and back up."""
+        s = self.screen
+        quests = self.story_quests()
+        if not quests:
+            return
+        self.quests_roll += ((1.0 if self.quests_open else 0.0) - self.quests_roll) * 0.25
+        done = [q["id"] in self.story.done for q in quests]
+        nxt = next((q for q, d in zip(quests, done) if not d and not q["optional"]), None)
+        rolled_h, full_h = 58, 36 + 24 * len(quests)
+        h = int(lerp(rolled_h, full_h, smoothstep(0, 1, self.quests_roll)))
+        r = pygame.Rect(14, top, 300, h)
+        panel(s, r, 200)
+        head = text_outlined(f"פרק {self.stage_i + 1}: {self.story_chapter()['title']}", T_HINT, GOLD)
+        s.blit(head, head.get_rect(topright=(r.right - 12, r.top + 6)))
+        prog = text_outlined(f"{sum(done)}/{len(quests)}", T_HINT, WHITE)
+        s.blit(prog, (r.left + 30, r.top + 6))
+        tri_y = r.top + 13                                   # little arrow: down = can open, up = can close
+        pts = [(r.left + 12, tri_y - 4), (r.left + 22, tri_y - 4), (r.left + 17, tri_y + 3)] \
+            if not self.quests_open else [(r.left + 12, tri_y + 3), (r.left + 22, tri_y + 3), (r.left + 17, tri_y - 4)]
+        pygame.draw.polygon(s, GOLD, pts)
+        s.set_clip(r.inflate(-2, -4))
+        if self.quests_roll < 0.5:                         # rolled up: just the next thing to do
+            text = nxt["text"] if nxt else "כל המשימות הושלמו!"
+            img = text_outlined("הבא: " + text, T_HINT, WHITE if nxt else (120, 220, 130))
+            s.blit(img, img.get_rect(topright=(r.right - 12, r.top + 32)))
+        else:
+            for i, (q, d) in enumerate(zip(quests, done)):
+                y = r.top + 32 + i * 24
+                cb = pygame.Rect(r.right - 26, y + 2, 14, 14)
+                pygame.draw.rect(s, (40, 150, 70) if d else (90, 84, 76), cb, 0 if d else 2, border_radius=3)
+                if d:
+                    pygame.draw.lines(s, WHITE, False, [(cb.left + 3, cb.centery), (cb.centerx - 1, cb.bottom - 3),
+                                                       (cb.right - 2, cb.top + 3)], 2)
+                col = (150, 150, 150) if d else (GOLD if q["optional"] else WHITE)
+                img = text_outlined(q["text"], T_HINT, col)
+                s.blit(img, img.get_rect(topright=(cb.left - 8, y)))
+        s.set_clip(None)
+
+    def draw_title_backdrop(self):
+        """Golden-hour desert with snakes slithering through it (title + name screens)."""
         s = self.screen
         cam = V(560 + math.sin(self.time * 0.05) * 140, 420 + math.cos(self.time * 0.04) * 90)
         s.blit(self.worlds[0][0], -cam)
@@ -3757,6 +4207,8 @@ class Game:
         s.blit(self.tint, (0, 0), special_flags=pygame.BLEND_RGB_MULT)
         gfx.box(s, s.get_rect(), (12, 8, 14, 80))
 
+    def draw_logo(self):
+        s = self.screen
         # logo: big outlined title with a snake slithering under it
         blit_center(s, radial_gradient(300, (255, 200, 110), 70, 0), (WIDTH / 2, 100))
         logo = text_outlined("נחשים", 112, GOLD)
@@ -3768,6 +4220,35 @@ class Game:
         s.blit(self.shadow_layer, (0, 0))
         pose.draw(s, SPECIES_ASIA[6], self.time, tongue=(self.time % 2.4) < 0.35)
         blit_center(s, text_outlined("מסע של זואולוג צעיר בארבע יבשות", T_MSG, WHITE), (WIDTH / 2, 205))
+
+    def draw_name(self):
+        """Before the game starts: ask the player's name (Professor Dalia will call them by it)."""
+        s = self.screen
+        self.draw_title_backdrop()
+        self.draw_logo()
+        box = pygame.Rect(WIDTH / 2 - 330, 270, 660, 250)
+        panel(s, box, 215, 18)
+        blit_center(s, text_outlined("מה השם שלך?", T_TITLE - 6, GOLD), (box.centerx, box.top + 44))
+        blit_center(s, text_outlined("פרופסור דליה תקרא לך בשם הזה במשחק", T_LABEL, (230, 222, 205)),
+                    (box.centerx, box.top + 88))
+        field = pygame.Rect(0, 0, 440, 60)
+        field.center = (box.centerx, box.top + 150)
+        pygame.draw.rect(s, (24, 20, 18), field, border_radius=12)
+        pygame.draw.rect(s, GOLD, field, 2, border_radius=12)
+        img = _text(self.player_name, T_TITLE - 10, WHITE) if self.player_name else None
+        w = img.get_width() if img else 0
+        if img:
+            blit_center(s, img, field.center)
+        if (self.time * 2) % 1 < 0.6:                         # blinking caret after the typed text (RTL: on the left)
+            x = field.centerx - w / 2 - 6 if self.player_name else field.centerx
+            pygame.draw.line(s, WHITE, (x, field.top + 14), (x, field.bottom - 14), 2)
+        hint = "Enter - המשך" if self.player_name.strip() else "הקלידו את השם שלכם"
+        blit_center(s, text_outlined(hint, T_HINT, (200, 200, 200)), (box.centerx, box.bottom - 30))
+
+    def draw_title(self):
+        s = self.screen
+        self.draw_title_backdrop()
+        self.draw_logo()
 
         box = pygame.Rect(WIDTH / 2 - 400, 236, 800, 330)
         panel(s, box, 205, 18)
@@ -3794,10 +4275,21 @@ class Game:
             pygame.draw.rect(s, col, chip, border_radius=10)
             blit_center(s, text_outlined(f"{i + 1}. {st['title']}", T_HINT, WHITE), chip.center)
         pulse = 0.5 + 0.5 * math.sin(self.time * 4)
-        start = text_outlined("Enter - להתחיל לשחק", T_MSG, mix(GOLD, (255, 255, 255), pulse * 0.5))
-        blit_center(s, start, (WIDTH / 2, 608))
+        for i, (label, sub) in enumerate((("מצב סיפור", "הרפתקה לחוקר המתחיל - מומלץ!"),
+                                          ("משחק חופשי", "כל השלבים, בלי הדרכה"))):
+            btn = pygame.Rect(0, 0, 330, 54)
+            btn.center = (WIDTH / 2 + (175 if i == 0 else -175), 606)      # right button first (Hebrew order)
+            on = self.title_choice == i
+            pygame.draw.rect(s, (40, 30, 20), btn.move(0, 3), border_radius=14)
+            pygame.draw.rect(s, mix((176, 120, 50), (230, 170, 70), pulse) if on else (70, 60, 52), btn,
+                             border_radius=14)
+            pygame.draw.rect(s, GOLD if on else (120, 110, 100), btn, 2, border_radius=14)
+            blit_center(s, text_outlined(f"{i + 1}. {label}", T_LABEL + 2, WHITE), (btn.centerx, btn.top + 17))
+            blit_center(s, text_outlined(sub, T_HINT, (240, 230, 210)), (btn.centerx, btn.top + 39))
         controls = "WASD תזוזה · עכבר מבט ופנס · Enter להרים · E לשק · רווח להצמיד · F/V טיפול · H חיים · B ספר"
-        blit_center(s, text_outlined(controls, T_HINT, (220, 220, 220)), (WIDTH / 2, 650))
+        blit_center(s, text_outlined(controls, T_HINT, (220, 220, 220)), (WIDTH / 2, 656))
+        blit_center(s, text_outlined("חיצים / 1-2 - בחירה · Enter - התחלה", T_HINT, (200, 200, 200)),
+                    (WIDTH / 2, 680))
 
     def draw_house(self):
         s, p = self.screen, self.player
@@ -4146,7 +4638,7 @@ class Game:
                 else:
                     label = "?"
                 if target.bonus:
-                    label += " ★"
+                    label += " - נדיר!"
             in_reach = target.pos.distance_to(p.pos) < PICKUP_RANGE
             tag(s, label, T_LABEL, GOLD if in_reach else WHITE, target.pos - cam - (0, 40), 150)
         f = self.friend
@@ -4313,6 +4805,8 @@ class Game:
                     d = V(1, 0).rotate(a)
                     pygame.draw.aaline(s, (255, 196, 90), icon + d * 8, icon + d * 11)
             draw_text(s, f"נחשים: {len(p.caught)} · חיות: {len(p.animals)}", T_HINT, WHITE, (rp.left + 14, y + 2))
+        if self.story and self.state in ("house", "field"):
+            self.draw_quests(rp.bottom + 8)
         self.draw_hints()
 
     def hints(self):
@@ -4359,6 +4853,8 @@ class Game:
                 out.append(("F", "עזרה ראשונה"))
         if self.state != "house" and p.points >= HEAL_COST and p.hp < PLAYER_MAX_HP:
             out.append(("H", "לקנות חיים"))
+        if self.story and self.state in ("house", "field"):
+            out.append(("Tab", "סגירת משימות" if self.quests_open else "משימות"))
         return out
 
     def draw_hints(self):
@@ -4407,12 +4903,16 @@ class Game:
         panel(s, (WIDTH / 2 - 330, 140, 660, 340), 150, 18)
         blit_center(s, radial_gradient(260, (255, 200, 90), 60, 0), (WIDTH / 2, 205))
         title = "ניצחתם את אמא הנחשה הגדולה!" if self.stage["boss"] == "mother" else f"שלב {self.stage_i + 1} הושלם!"
+        if self.story:
+            title = f"פרק {self.stage_i + 1} הושלם!"
         draw_text(s, title, T_TITLE, GOLD, (WIDTH / 2, 205), "center")
         nxt = STAGES[self.stage_i + 1]
         draw_text(s, f"הבא בתור: שלב {self.stage_i + 2} - {nxt['title']}", T_MSG, WHITE, (WIDTH / 2, 268), "center")
         draw_text(s, f"נקודות בשלב: {self.stage_earned} · סה\"כ נחשים: {len(p.caught)}", T_LABEL, (220, 220, 220),
                   (WIDTH / 2, 330), "center")
         draw_text(s, "Enter - חוזרים הביתה ויוצאים לשלב הבא", T_LABEL, GOLD, (WIDTH / 2, 420), "center")
+        if self.story:
+            blit_center(s, text_outlined(f"דרגה חדשה: {RANKS[self.stage_i + 1]}", T_MSG, GOLD), (WIDTH / 2, 376))
 
     def draw_end(self):
         s, p = self.screen, self.player
@@ -4426,7 +4926,8 @@ class Game:
         panel(s, (WIDTH / 2 - 380, 120, 760, 370), 150, 18)
         if won:
             blit_center(s, radial_gradient(280, (255, 200, 90), 60, 0), (WIDTH / 2, 190))
-            draw_text(s, "ניצחתם את השור הגדול!", T_TITLE, GOLD, (WIDTH / 2, 180), "center")
+            draw_text(s, "תעודת זואולוג" if self.story else "ניצחתם את השור הגדול!", T_TITLE, GOLD,
+                      (WIDTH / 2, 180), "center")
             draw_text(s, "ומצאתם זן חדש של נחשים - שעוד אף אחד לא ראה", T_MSG, WHITE, (WIDTH / 2, 240), "center")
             draw_text(s, "אתם והחבר שלכם - הזואולוגים המצליחים בעולם!", T_MSG, GOLD, (WIDTH / 2, 285), "center")
             rarest = max((sp for st in STAGES for sp in st["species"] if sp["name"] in p.caught),
@@ -4434,6 +4935,11 @@ class Game:
             if rarest:
                 draw_text(s, f"הנחש הכי נדיר שתפסתם: {rarest['name']}", T_LABEL, (220, 220, 220),
                           (WIDTH / 2, 335), "center")
+            if self.story:
+                stars = [q for ch in STORY for q in ch["home"] + ch["field"] if q["optional"]]
+                got = sum(1 for q in stars if q["id"] in self.story.done)
+                draw_text(s, f"דרגה: {RANKS[-1]} · משימות בונוס: {got} / {len(stars)}", T_LABEL, GOLD,
+                          (WIDTH / 2, 358), "center")
         else:
             draw_text(s, "החיים נגמרו...", T_TITLE, RED, (WIDTH / 2, 220), "center")
         draw_text(s, f"נחשים שנתפסו: {len(p.caught)} · חיות: {len(p.animals)}", T_MSG, WHITE,
@@ -4451,6 +4957,8 @@ class Game:
                     self.mouse_t = self.time
                 if ev.type == pygame.KEYDOWN:
                     self.handle_key(ev.key)
+                if ev.type == pygame.TEXTINPUT:
+                    self.handle_text(ev.text)
             self.update(dt)
             self.draw()
 
