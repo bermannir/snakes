@@ -4,3 +4,4 @@ __pycache__/
 .idea/workspace.xml
 .idea/shelf/
 .DS_Store
+settings.json

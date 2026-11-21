@@ -47,7 +47,7 @@ assert g.player_name == "נוי", repr(g.player_name)
 step(3)
 pygame.image.save(screen, f"{OUT}/name_typed.png")
 long = M.Game.__new__(M.Game)
-long.state, long.player_name = "name", ""
+long.state, long.player_name, long.audio, long.menu_open, long.confirm_quit = "name", "", M.Audio(enabled=False), False, False
 long.handle_text("A" * 40)
 assert len(long.player_name) == M.NAME_MAX
 
@@ -59,7 +59,7 @@ key(K.K_RETURN)
 assert g.story and g.dialog, "story prologue should start"
 first = g.dialog[0]
 print("Dalia:", first[1])
-assert first[0] == "mentor" and "שלום נוי!" in first[1], first
+assert first[0] == "mentor" and ("שלום נוי!" in first[1] or "Hello נוי!" in first[1]), first
 assert all("{name}" not in t for _, t in g.dialog), "placeholder left in dialogue"
 g.handle_key(K.K_RETURN)
 step()

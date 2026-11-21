@@ -8,6 +8,10 @@ Run:  pip install pygame   then   python main.py
 All art is procedural (no image files): textures are built once at startup from
 layered noise, and lighting is done with alpha overlays (dusk tint, flashlight
 cone, cave light shaft, vignette).
+Sound is procedural too (sound.py): effects, ambience and a music track per scene are synthesized
+at startup. Esc opens the settings menu (volumes, language, exit - saved to settings.json); M mutes.
+Languages: Hebrew (the text in this file) and English (lang_en.py, applied when text is drawn - see lang.py).
+Tab on the name / title screen switches language; SNAKES_LANG=en python main.py starts in English.
 """
 import json
 import math
@@ -20,6 +24,9 @@ from functools import lru_cache
 
 import pygame
 import pygame.gfxdraw as gfx
+
+from lang import rtl, set_lang, tr
+from sound import SLIDERS, Audio
 
 V = pygame.Vector2
 
@@ -425,7 +432,7 @@ class Story:
 
 def wrap_text(text, size, width):
     """Split a Hebrew sentence into lines that fit `width` pixels (word order kept logical)."""
-    words, lines, cur = text.split(), [], ""
+    words, lines, cur = tr(text).split(), [], ""
     for w in words:
         trial = (cur + " " + w).strip()
         if font(size).size(heb(trial))[0] > width and cur:
@@ -468,6 +475,14 @@ STAGES = [
 # Travel: home (Israel) -> airport -> flight to the continent -> drive to the site. map_pos = (lon, lat).
 HOME_GEO = (35.0, 31.5)
 GUIDE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "guide")
+SETTINGS_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "settings.json")   # sound settings
+# the sound menu (Esc): sliders, an on/off switch, and two actions
+SOUND_MENU = [("master", "עוצמה כללית"), ("music", "מוזיקה"), ("sfx", "אפקטים"),
+              ("ambient", "צלילי רקע (טבע ונסיעה)"), ("voices", "קולות בשיחות"), ("lang", "שפה / Language"),
+              ("resume", "חזרה למשחק"), ("quit", "יציאה מהמשחק")]
+VOLUME_STEP = 0.05
+TITLE_BUTTONS = [("מצב סיפור", "הרפתקה לחוקר המתחיל - מומלץ!"), ("משחק חופשי", "כל השלבים, בלי הדרכה"),
+                 ("יציאה", "סגירת המשחק")]
 MOUSE_HOLD = 2.0               # seconds after the last mouse move during which the player faces the cursor
 for _st, _extra in zip(STAGES, (
         dict(continent="אסיה", map_pos=(63, 42), drive_tint=None),
@@ -508,6 +523,7 @@ _LTR_RUN = re.compile(r"[A-Za-z0-9%][A-Za-z0-9 .,:%/+\-]*[A-Za-z0-9%]|[A-Za-z0-9
 
 
 def heb(text):
+    text = tr(text)                      # English mode: Hebrew text is swapped for its translation (lang.py)
     if not re.search(r"[֐-׿]", text):
         return text
     if _bidi:
@@ -682,6 +698,20 @@ def text_outlined(text, size, color):
                 out.blit(edge, (2 + dx, 2 + dy))
     out.blit(img, (2, 2))
     return out
+
+
+def fit_outlined(text, size, color, max_w, min_size=11):
+    """Outlined text that fits max_w pixels: a slightly smaller font first, then trimmed with '…'."""
+    img = text_outlined(text, size, color)
+    while img.get_width() > max_w and size > min_size:
+        size -= 1
+        img = text_outlined(text, size, color)
+    if img.get_width() > max_w:
+        words = tr(text).split()
+        while len(words) > 1 and img.get_width() > max_w:
+            words.pop()
+            img = text_outlined(" ".join(words) + "…", size, color)
+    return img
 
 
 def tag(surf, text, size, color, center, alpha=150):
@@ -3129,6 +3159,15 @@ class Game:
         self.world_map = build_world_map()
         self.inset_sky = vertical_gradient(380, 190, [(0, (70, 120, 190)), (1, (170, 206, 236))])
         self.end_bg = vertical_gradient(WIDTH, HEIGHT, [(0, (16, 12, 22)), (1, (54, 34, 24))])
+        # sound effects + music, all synthesized (see sound.py); silent in the headless tests
+        headless = os.environ.get("SDL_VIDEODRIVER") == "dummy"
+        self.audio = Audio(enabled=not headless, settings_path=None if headless else SETTINGS_PATH)
+        self.prev_state, self.blip_i = None, -1
+        self.menu_open, self.menu_i = False, 0
+        self.confirm_quit = False
+        if os.environ.get("SNAKES_LANG") in ("he", "en"):         # e.g. SNAKES_LANG=en python main.py
+            self.audio.settings["lang"] = os.environ["SNAKES_LANG"]
+        self.apply_lang()
         self.reset()
 
     # ---------------------------------------------------------------- setup
@@ -3289,8 +3328,19 @@ class Game:
 
     # --------------------------------------------------------------- events
     def handle_key(self, key):
+        if self.confirm_quit:                  # "Exit the game?" - Enter / Y yes, Esc / N no
+            if key in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_y):
+                self.quit_game()
+            elif key in (pygame.K_ESCAPE, pygame.K_n):
+                self.confirm_quit = False
+                self.audio.play("ui_move")
+            return
+        if self.menu_open:
+            self.menu_key(key)
+            return
         if key == pygame.K_ESCAPE and self.state != "guide":
-            pygame.event.post(pygame.event.Event(pygame.QUIT))
+            self.open_menu()
+            return
         if self.dialog:                        # a conversation is open: Enter/Space continue, Tab skips it
             if key in (pygame.K_RETURN, pygame.K_SPACE):
                 if self.dialog_chars < len(self.dialog[0][1]):
@@ -3300,6 +3350,8 @@ class Game:
                     self.dialog_chars = 0.0
             elif key == pygame.K_TAB:
                 self.dialog.clear()
+            elif key == pygame.K_m:
+                self.say(self.audio.toggle())
             return
         if key == pygame.K_TAB and self.story and self.state in ("house", "field"):
             self.quests_open = not self.quests_open
@@ -3309,16 +3361,37 @@ class Game:
                 self.player_name = self.player_name.strip()
                 if self.player_name:
                     self.state = "title"
+                    self.audio.play("ui_select")
+                else:
+                    self.audio.play("deny")
+            elif key == pygame.K_TAB:
+                self.toggle_lang()
             elif key == pygame.K_BACKSPACE:
+                if self.player_name:
+                    self.audio.play("erase")
                 self.player_name = self.player_name[:-1]
             return
+        if key == pygame.K_m:                  # quick mute / unmute (volumes are in the Esc menu)
+            self.say(self.audio.toggle())
+            return
         if self.state == "title":
-            if key in (pygame.K_UP, pygame.K_DOWN, pygame.K_LEFT, pygame.K_RIGHT, pygame.K_w, pygame.K_s):
-                self.title_choice = 1 - self.title_choice
-            elif key in (pygame.K_1, pygame.K_2):
+            n = len(TITLE_BUTTONS)
+            fwd = (pygame.K_DOWN, pygame.K_s) + ((pygame.K_LEFT, pygame.K_a) if rtl() else (pygame.K_RIGHT, pygame.K_d))
+            back = (pygame.K_UP, pygame.K_w) + ((pygame.K_RIGHT, pygame.K_d) if rtl() else (pygame.K_LEFT, pygame.K_a))
+            if key in fwd or key in back:              # buttons run in reading order: right-to-left in Hebrew
+                self.title_choice = (self.title_choice + (1 if key in fwd else -1)) % n
+                self.audio.play("ui_move")
+            elif pygame.K_1 <= key < pygame.K_1 + n:
                 self.title_choice = key - pygame.K_1
+                self.audio.play("ui_move")
+            elif key == pygame.K_TAB:
+                self.toggle_lang()
             elif key in (pygame.K_RETURN, pygame.K_SPACE):
+                if self.title_choice == 2:
+                    self.ask_quit()
+                    return
                 self.story = Story() if self.title_choice == 0 else None
+                self.audio.play("ui_select")
                 self.start_house()
             return
         if self.state == "guide":
@@ -3338,6 +3411,7 @@ class Game:
             return
         if self.state == "clear":
             if key in (pygame.K_RETURN, pygame.K_SPACE):
+                self.audio.play("ui_select")
                 self.start_travel([("flight_home", 3.0)], self.next_stage)
             return
         if self.state == "travel":
@@ -3374,7 +3448,7 @@ class Game:
     # ------------------------------------------------------------ story mode
     def talk(self, lines):
         for speaker, text in lines or ():
-            self.dialog.append((speaker, self.personal(text)))
+            self.dialog.append((speaker, self.personal(tr(text))))   # translated whole, so the typewriter fits
 
     def personal(self, text):
         """Fill the player's name into a dialogue line ('{name}'), tidying up if no name was given."""
@@ -3429,6 +3503,7 @@ class Game:
         else:
             self.guide_i = self.guide_list.index(self.stage["species"][0])
         self.guide_prev, self.state = self.state, "guide"
+        self.audio.play("page")
         self.story_event("guide")
 
     def guide_key(self, key):
@@ -3437,10 +3512,13 @@ class Game:
             self.state = self.guide_prev
         elif key in (pygame.K_LEFT, pygame.K_a):          # Hebrew book: the next page is to the left
             self.guide_i = (self.guide_i + 1) % n
+            self.audio.play("page")
         elif key in (pygame.K_RIGHT, pygame.K_d):
             self.guide_i = (self.guide_i - 1) % n
+            self.audio.play("page")
         elif pygame.K_1 <= key <= pygame.K_4:
             self.guide_i = self.guide_list.index(STAGES[key - pygame.K_1]["species"][0])
+            self.audio.play("page")
 
     def next_stage(self):
         self.stage_i += 1
@@ -3454,6 +3532,10 @@ class Game:
 
     def use_medkit(self):
         p = self.player
+        if "medkit" not in p.inventory or p.medkit_uses <= 0 or p.hp >= PLAYER_MAX_HP:
+            self.audio.play("deny")
+        else:
+            self.audio.play("heal")
         if "medkit" not in p.inventory:
             self.say("אין לכם ערכת עזרה ראשונה - היא נמצאת בבית")
         elif p.medkit_uses <= 0:
@@ -3467,6 +3549,8 @@ class Game:
 
     def use_antivenom(self):
         p = self.player
+        if p.poison <= 0 or p.poison_kind == "mild" or p.antivenom <= 0:
+            self.audio.play("deny")
         if p.poison <= 0:
             self.say("אתם לא מורעלים - שמרו את הנסיוב להכשה")
         elif p.poison_kind == "mild":
@@ -3476,10 +3560,12 @@ class Game:
         else:
             p.antivenom -= 1
             p.poison, p.poison_dps, p.poison_kind = 0.0, 0.0, None
+            self.audio.play("inject")
             self.say(f"הזרקתם נסיוב - ההרעלה נעצרה (נשארו {p.antivenom})")
 
     def buy_health(self):
         p = self.player
+        self.audio.play("deny" if p.points < HEAL_COST or p.hp >= PLAYER_MAX_HP else "heal")
         if p.points < HEAL_COST:
             self.say(f"צריך {HEAL_COST} נקודות כדי לקנות חיים")
         elif p.hp >= PLAYER_MAX_HP:
@@ -3500,6 +3586,7 @@ class Game:
             if p.pos.distance_to(HOUSE_ITEMS[key]["pos"]) < 60:
                 self.items_left.discard(key)
                 p.inventory.add(key)
+                self.audio.play("pickup")
                 if key == "medkit":
                     p.medkit_uses = MEDKIT_USES
                     self.say(f"לקחת ערכת עזרה ראשונה: F = +{MEDKIT_HEAL} חיים ({MEDKIT_USES} שימושים, מתמלא בבית)", 5)
@@ -3517,15 +3604,18 @@ class Game:
             missing = [HOUSE_ITEMS[k]["label"] for k in HOUSE_ITEMS
                        if HOUSE_ITEMS[k]["required"] and k not in p.inventory]
             if missing:
-                self.say("חסר: " + ", ".join(missing))
+                self.audio.play("deny")
+                self.say(tr("חסר: ") + ", ".join(tr(m) for m in missing))
             else:
                 if self.story and not all(q["id"] in self.story.done for q in self.story_quests("home")
                                           if not q["optional"] and q["event"] != "leave"):
+                    self.audio.play("deny")
                     self.say("השלימו קודם את המשימות בבית (ברשימה למעלה)")
                     return
                 if "book" not in p.inventory:
                     self.say("יוצאים בלי ספר - לא תדעו איזה נחש מצאתם")
                 self.story_event("leave")
+                self.audio.play("door")
                 self.load_world()          # build the stage's world now, so the trip covers the wait
                 self.start_travel([("drive_out", 2.0), ("flight", 4.0), ("drive_in", 2.0)], self.start_field)
 
@@ -3538,6 +3628,7 @@ class Game:
                 return
             self.pet = max(p.caught_species, key=lambda s: s["points"])
             p.caught_species.remove(self.pet)
+            self.audio.play("plop")
             self.say(f"{self.pet['name']} עבר לגור בטרריום! עכשיו צריך לגלות מה הוא אוכל", 4)
             return
         name = self.pet["name"]
@@ -3552,6 +3643,7 @@ class Game:
             else:
                 p.food[diet] -= 1
             self.pet_fed = True
+            self.audio.play("feed")
             self.story_event("pet_fed")
             p.points += PET_FEED_POINTS
             self.say(f"{name} אכל {FOOD_NAMES[diet]}! +{PET_FEED_POINTS} נקודות", 4)
@@ -3578,6 +3670,7 @@ class Game:
                 self.start_boss()
             elif self.friend and not self.friend.joined and p.pos.distance_to(self.friend.pos) < 80:
                 self.friend.joined = True
+                self.audio.play("friend")
                 self.story_event("friend")
                 self.say("החבר: היי! אני אבוא איתך ואראה לך איפה יש נחשים", 4)
             else:
@@ -3592,13 +3685,16 @@ class Game:
         elif key == pygame.K_SPACE and p.constrict > 0:
             p.constrict_taps += 1
             p.pos += V(random.uniform(-3, 3), random.uniform(-3, 3))
+            self.audio.play("tap")
             if p.constrict_taps >= CONSTRICT_TAPS:
                 p.constrict = 0.0
+                self.audio.play("free")
                 p.yell("השתחררתי!")
                 self.story_event("constrict_free")
                 self.say("פרמתם את הליפופים! עכשיו E לשק")
         elif key == pygame.K_SPACE and p.held and p.held.state == "striking":
             p.held.state = "held"
+            self.audio.play("pin")
             self.say("הצמדתם את הראש עם המקל - לא הוכשתם!")
             self.story_event("pin", snake=p.held.sp, obj=p.held)
         elif key == pygame.K_t:
@@ -3614,6 +3710,7 @@ class Game:
         if isinstance(h, Snake):
             h.trail.reset(h.pos, h.heading)
         p.held = None
+        self.audio.play("let_go")
         self.say("שחררתם אותו")
 
     def pickables(self):
@@ -3632,14 +3729,17 @@ class Game:
             self.say("אין נחש קרוב")
             return
         p.held = s
-        if isinstance(s, Critter):
+        if isinstance(s, Critter):                 # animals are only heard once they're caught
+            self.audio.play("croak" if s.look.get("frog") else "squeak")
             s.state = "held"
             self.say(f"תפסתם {s.look['name']}! E - לשק")
         elif random.random() < BITE_ATTEMPT_CHANCE:
             s.state, s.strike_timer = "striking", STRIKE_WINDOW * (STORY_ASSIST["strike"] if self.story else 1)
+            self.audio.play("snake_angry")
             self.say("הנחש מנסה להכיש! מהר - רווח!", 1.5)
         else:
             s.state = "held"
+            self.audio.play("snake_calm")
             self.say("מזל! הנחש רגוע ולא מנסה להכיש")
 
     def bag_held(self):
@@ -3647,6 +3747,7 @@ class Game:
         h = p.held
         p.held = None
         if isinstance(h, Critter):
+            self.audio.play("bag")
             self.critters.remove(h)
             food = h.look["food"]
             p.food[food] = p.food.get(food, 0) + 1
@@ -3657,6 +3758,7 @@ class Game:
         else:
             self.snakes.remove(h)
             gained = h.sp["points"] + (BONUS_POINTS if h.bonus else 0)
+            self.audio.play("bonus" if h.bonus else "bag_rare" if h.sp["points"] >= 10 else "bag")
             self.add_points(gained)
             book = "book" in p.inventory
             name = h.sp["name"] if book else "נחש לא מזוהה"
@@ -3665,7 +3767,7 @@ class Game:
             extra = {"eggs": " + בונוס ביצים!", "mating": " + בונוס זוג מזדווג!",
                      "eating": " + בונוס טורף!"}.get(h.bonus, "")
             diet = f" ({BITES[h.sp['bite']]['label']}, אוכל {FOOD_NAMES[h.sp['diet']]})" if book else ""
-            self.say(f"{name} בשק! +{gained}{extra}{diet}", 4 if h.bonus else 3)
+            self.say(tr(f"{name} בשק! +{gained}") + tr(extra) + tr(diet), 4 if h.bonus else 3)
             if self.story:
                 self.story.species.setdefault(self.stage_i, set()).add(h.sp["name"])
                 if h.bonus:
@@ -3694,6 +3796,7 @@ class Game:
             self.bg = self.base_bg.copy()
             mother = self.stage["boss"] == "mother"
             draw_cave(self.bg, self.cave - (0, 26), (124, 108, 92) if mother else (168, 108, 82))
+            self.audio.play("cave")
             self.say("100 נקודות! נפתחה מערה - עקבו אחרי החץ" if mother
                      else "100 נקודות! השור הגדול מחכה בקניון - עקבו אחרי החץ", 6)
         else:
@@ -3710,6 +3813,7 @@ class Game:
         self.runners.append([t.animal, V(t.pos), V(1, 0).rotate(random.uniform(0, 360)), 0.0])
         t.animal = None
         self.alert = None
+        self.audio.play("unlock")
         self.add_points(a["points"])
         self.say(f"שחררתם את ה{a['name']} מהמלכודת! +{a['points']}")
         self.story_event("trap_free")
@@ -3720,6 +3824,7 @@ class Game:
         if p.attack_cd > 0:
             return
         p.attack_cd, p.swing = 0.35, 0.15
+        cue = "swing"
         for e in [self.boss] + self.babies:
             v = e.pos - p.pos
             big = e is self.boss
@@ -3729,12 +3834,19 @@ class Game:
                 e.pos += v.normalize() * (10 if big else 35)
                 if big:
                     e.flash = 0.12
+                    cue = "boss_hit"
+                elif cue != "boss_hit":
+                    cue = "squish" if e.hp <= 0 else "hit"
+        self.audio.play(cue)
         self.babies = [b for b in self.babies if b.hp > 0]
 
     # --------------------------------------------------------------- update
     def update(self, dt):
         self.time += dt
         self.msg_timer = max(0, self.msg_timer - dt)
+        self.update_audio(dt)
+        if self.menu_open or self.confirm_quit:      # the settings menu pauses the game
+            return
         p = self.player
         if self.dialog:
             self.dialog_chars += dt * 55       # typewriter
@@ -3766,9 +3878,18 @@ class Game:
         elif self.state == "boss":
             p.move(dt, self.arena)
             self.steer(dt, p.pos)
+            hp0, bs0 = p.hp, self.boss.state
             self.boss.update(dt, p, self.arena)
             for b in self.babies:
                 b.update(dt, p)
+            if p.hp < hp0:
+                self.audio.play("hurt_big" if hp0 - p.hp >= BOSS_HIT else "hurt")
+            if self.boss.state != bs0:
+                cue = {"charge": "charge", "stunned": "dizzy", "lunge": "lunge"}.get(self.boss.state)
+                if cue:
+                    self.audio.play(cue)
+                if self.boss.state == "stunned":
+                    self.audio.play("hit")              # the bull rams the canyon wall
             if self.boss.hp <= 0:
                 self.state = "won" if self.stage_i == len(STAGES) - 1 else "clear"
                 if self.story:
@@ -3789,6 +3910,7 @@ class Game:
         for t in self.traps:                         # design doc: watch the floor
             if not t.closed and t.pos.distance_to(p.pos) < 16:
                 t.closed = True
+                self.audio.play("trap")
                 p.hurt(TRAP_DAMAGE)
                 p.stuck = 1.2
                 self.story_once("trap_step", STORY_TRIGGERS["trap_step"])
@@ -3803,6 +3925,7 @@ class Game:
             self.day_left -= dt
             if self.day_left <= 0:
                 self.night = True
+                self.audio.play("night")
                 for _ in range(10):
                     self.spawn_snake()
                 for _ in range(4):
@@ -3848,6 +3971,7 @@ class Game:
             self.story_once("bite_" + kind, STORY_TRIGGERS["bite_" + kind])
         p.hurt(dmg)
         p.pos -= p.facing * 10                    # flinch back
+        self.audio.play({"constrict": "squeeze", "hemo": "bite_hard", "neuro": "bite_hard"}.get(kind, "bite"))
         cure = "V לנסיוב!" if p.antivenom else "אין נסיוב - חבשו (F) או קנו חיים (H)"
         if kind == "harmless":
             p.yell("איי! סתם שריטה")
@@ -3885,6 +4009,7 @@ class Game:
                 self.snakes.append(s)
                 p.held = s
                 self.ambush_cd = 3.0
+                self.audio.play("snake_angry")
                 self.say("נחש קפץ עליכם מהעץ! מהר - רווח!", 2)
                 return
 
@@ -3897,6 +4022,7 @@ class Game:
                     self.alert = dict(trap=t, t=HUNTER_TIME,
                                       dirs=[V(1, 0).rotate(random.uniform(0, 360)) for _ in range(2)])
                     self.story_once("hunters", STORY_TRIGGERS["hunters"])
+                    self.audio.play("horn")
                     self.say(f"ציידים שמעו את המלכודת! שחררו את ה{TRAP_ANIMALS[t.animal]['name']} מהר - T", 3)
                     break
         if self.alert:
@@ -3914,6 +4040,155 @@ class Game:
         p = self.player
         k = self.alert["t"] / HUNTER_TIME
         return [p.pos + d * (70 + 560 * k) for d in self.alert["dirs"]]
+
+    # ------------------------------------------------------------ sound menu
+    def open_menu(self):
+        self.menu_open, self.menu_i = True, 0
+        self.audio.play("ui_select")
+
+    def close_menu(self):
+        self.menu_open = False
+        self.audio.save()
+        self.audio.play("ui_move")
+
+    def menu_key(self, key):
+        """Esc menu: up/down picks a row, left/right moves a slider, Enter runs the row."""
+        n = len(SOUND_MENU)
+        item = SOUND_MENU[self.menu_i][0]
+        a = self.audio
+        if key == pygame.K_ESCAPE or (key == pygame.K_RETURN and item == "resume"):
+            self.close_menu()
+        elif key in (pygame.K_UP, pygame.K_w):
+            self.menu_i = (self.menu_i - 1) % n
+            a.play("ui_move")
+        elif key in (pygame.K_DOWN, pygame.K_s):
+            self.menu_i = (self.menu_i + 1) % n
+            a.play("ui_move")
+        elif key == pygame.K_m:
+            a.toggle()
+            a.play("ui_move")
+        elif item in SLIDERS and key in (pygame.K_LEFT, pygame.K_RIGHT, pygame.K_a, pygame.K_d):
+            a.adjust(item, VOLUME_STEP if key in (pygame.K_RIGHT, pygame.K_d) else -VOLUME_STEP)
+            a.play("pickup" if item in ("master", "sfx") else "ui_move")       # hear the new effects level
+        elif item == "voices" and key in (pygame.K_LEFT, pygame.K_RIGHT, pygame.K_a, pygame.K_d,
+                                          pygame.K_RETURN, pygame.K_SPACE):
+            a.settings["voices"] = not a.settings["voices"]
+            a.play("talk_mentor" if a.settings["voices"] else "ui_move")
+        elif item == "lang" and key in (pygame.K_LEFT, pygame.K_RIGHT, pygame.K_a, pygame.K_d,
+                                         pygame.K_RETURN, pygame.K_SPACE):
+            self.toggle_lang()
+        elif item == "quit" and key == pygame.K_RETURN:
+            self.ask_quit()
+
+    def ask_quit(self):
+        self.confirm_quit = True
+        self.audio.play("ui_select")
+
+    def quit_game(self):
+        self.audio.save()
+        pygame.event.post(pygame.event.Event(pygame.QUIT))
+
+    def apply_lang(self):
+        set_lang(self.audio.settings.get("lang", "he"))
+        for cached in (_text, _text_shadow, text_outlined):   # rendered text is cached: drop the old language
+            cached.cache_clear()
+
+    def toggle_lang(self):
+        self.audio.settings["lang"] = "en" if self.audio.settings.get("lang", "he") == "he" else "he"
+        self.apply_lang()
+        self.audio.save()
+        self.audio.play("ui_select")
+
+    def draw_confirm(self):
+        s = self.screen
+        dim = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
+        dim.fill((0, 0, 0, 120))
+        s.blit(dim, (0, 0))
+        box = pygame.Rect(0, 0, 420, 150)
+        box.center = (WIDTH / 2, HEIGHT / 2)
+        pygame.draw.rect(s, (26, 22, 20), box, border_radius=18)
+        pygame.draw.rect(s, GOLD, box, 2, border_radius=18)
+        blit_center(s, text_outlined("לצאת מהמשחק?", T_MSG + 4, GOLD), (box.centerx, box.top + 52))
+        blit_center(s, text_outlined("Enter - כן · Esc - לא", T_LABEL, WHITE), (box.centerx, box.top + 104))
+
+    def draw_menu(self):
+        s = self.screen
+        dim = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
+        dim.fill((0, 0, 0, 150))
+        s.blit(dim, (0, 0))
+        box = pygame.Rect(0, 0, 560, 517)
+        box.center = (WIDTH / 2, HEIGHT / 2)
+        pygame.draw.rect(s, (26, 22, 20), box, border_radius=18)        # solid: no flashlight glow through it
+        pygame.draw.rect(s, (110, 92, 66), box, 2, border_radius=18)
+        blit_center(s, text_outlined("הגדרות", T_MSG + 4, GOLD), (box.centerx, box.top + 34))
+        st = self.audio.settings
+        if not self.audio.ok:
+            blit_center(s, text_outlined("לא נמצא התקן שמע", T_HINT, (240, 150, 130)), (box.centerx, box.top + 62))
+        elif st["muted"]:
+            blit_center(s, text_outlined("הצלילים מושתקים - M להפעלה", T_HINT, (240, 150, 130)),
+                        (box.centerx, box.top + 62))
+        for i, (key, label) in enumerate(SOUND_MENU):
+            y = box.top + 92 + i * 47 + (14 if key in ("resume", "quit") else 0)
+            row = pygame.Rect(box.left + 24, y, box.w - 48, 38)
+            on = i == self.menu_i
+            if on:
+                pygame.draw.rect(s, (92, 70, 40), row, border_radius=10)
+                pygame.draw.rect(s, GOLD, row, 2, border_radius=10)
+            col = WHITE if on else (215, 210, 200)
+            if key in ("resume", "quit"):
+                blit_center(s, text_outlined(label, T_LABEL + 1, col), row.center)
+                continue
+            img = fit_outlined(label, T_LABEL, col, row.right - 14 - (row.left + 290))
+            s.blit(img, img.get_rect(midright=(row.right - 14, row.centery)))
+            gauge = pygame.Rect(row.left + 70, row.centery - 8, 200, 16)
+            if key in SLIDERS:
+                v = st[key]
+                bar(s, gauge, v, (120, 190, 110) if not st["muted"] else (120, 120, 120))
+                pct = text_outlined(f"{round(v * 100)}%", T_HINT, col)
+                s.blit(pct, pct.get_rect(midright=(gauge.left - 10, row.centery)))
+            elif key == "lang":
+                blit_center(s, text_outlined("עברית" if rtl() else "English", T_LABEL, GOLD), gauge.center)
+            else:
+                txt = "פועל" if st[key] else "כבוי"
+                blit_center(s, text_outlined(txt, T_LABEL, (150, 220, 140) if st[key] else (230, 150, 130)),
+                            gauge.center)
+        blit_center(s, text_outlined("↑↓ בחירה · ←→ שינוי · Enter אישור · M השתקה · Esc חזרה", T_HINT,
+                                     (210, 210, 210)), (box.centerx, box.bottom - 22))
+
+    def soundscape(self):
+        """(music track, ambient scene, music level) for what's on screen now."""
+        here = self.guide_prev if self.state == "guide" else self.state
+        if here in ("name", "title"):
+            return "title", None, 1.0
+        if here == "house":
+            return "house", None, 1.0
+        if here == "travel":
+            phase = self.phases[min(self.phase_i, len(self.phases) - 1)][0]
+            return "travel", "flight" if "flight" in phase else "drive", 0.8
+        if here in ("field", "cage"):
+            biome = "desert" if self.stage["biome"] == "desert" else "forest"
+            return f"stage{self.stage_i}", f"{biome}_{'night' if self.night else 'day'}", 0.7 if self.night else 1.0
+        if here == "boss":
+            return "boss", None, 1.0
+        return None, None, 1.0                        # clear / won / dead: their jingle plays instead
+
+    def update_audio(self, dt):
+        st = self.state
+        if st != self.prev_state:
+            if st in ("clear", "won", "dead"):
+                self.audio.jingle(st)
+            elif st == "cage":
+                self.audio.play("cage")
+            self.prev_state = st
+        if self.dialog and self.audio.settings["voices"]:     # typewriter voice: a soft blip every few letters
+            speaker, text = self.dialog[0]
+            i = int(self.dialog_chars // 4)
+            if i != self.blip_i and self.dialog_chars < len(text):
+                self.audio.play("talk_" + speaker if speaker in ("mentor", "friend") else "talk_you")
+            self.blip_i = i
+        else:
+            self.blip_i = -1
+        self.audio.update(dt, *self.soundscape())
 
     def steer(self, dt, screen_pos):
         """Face the mouse cursor while the mouse is being used; otherwise turn toward where you walk."""
@@ -3941,6 +4216,10 @@ class Game:
             self.draw_toast()
         if self.dialog:
             self.draw_dialog()
+        if self.menu_open:
+            self.draw_menu()
+        if self.confirm_quit:
+            self.draw_confirm()
         pygame.display.flip()
 
     def draw_lighting(self, origin, facing, ambient, alpha, extra=()):
@@ -4012,7 +4291,7 @@ class Game:
 
         def para(text, rect, size=T_LABEL, color=ink, gap=4):
             """Right-aligned, word-wrapped Hebrew paragraph. Returns the y after the last line."""
-            words, lines, cur = text.split(), [], ""
+            words, lines, cur = tr(text).split(), [], ""
             for w in words:
                 trial = (cur + " " + w).strip()
                 if font(size).size(heb(trial))[0] > rect.w and cur:
@@ -4025,7 +4304,7 @@ class Game:
             y = rect.top
             for line in lines:
                 img = _text(line, size, color)
-                s.blit(img, img.get_rect(topright=(rect.right, y)))
+                s.blit(img, img.get_rect(topright=(rect.right, y)) if rtl() else img.get_rect(topleft=(rect.left, y)))
                 y += img.get_height() + gap
             return y
 
@@ -4054,14 +4333,19 @@ class Game:
             img = pygame.font.SysFont("arial", 12).render(credit, True, ink_soft)
             s.blit(img, img.get_rect(topright=(x1, frame.bottom + 9)))
         rows = [("יבשת", f"{STAGES[stage_i]['title']}"), ("אורך", length),
-                ("נדירות", f"{sp['points']} נקודות" + (" - הנחש הנדיר בעולם!" if sp["points"] >= 100 else "")),
+                ("נדירות", tr(f"{sp['points']} נקודות") + (tr(" - הנחש הנדיר בעולם!") if sp["points"] >= 100 else "")),
                 ("חי", "על עצים ושיחים" if sp["arboreal"] else "על הקרקע")]
         y = frame.bottom + 34
         for label, value in rows:
             lab = _text(label + ":", T_LABEL, accent)
-            s.blit(lab, lab.get_rect(topright=(x1, y)))
+            if rtl():
+                s.blit(lab, lab.get_rect(topright=(x1, y)))
             val = _text(value, T_LABEL, ink)
-            s.blit(val, val.get_rect(topright=(x1 - lab.get_width() - 10, y)))
+            if rtl():
+                s.blit(val, val.get_rect(topright=(x1 - lab.get_width() - 10, y)))
+            else:                                         # English: "Length: up to 50 cm", label first
+                s.blit(lab, lab.get_rect(topleft=(x0, y)))
+                s.blit(val, val.get_rect(topleft=(x0 + lab.get_width() + 10, y)))
             y += 30
         caught = self.player.caught.count(sp["name"])
         stamp = pygame.Rect(0, 0, 150, 40)
@@ -4093,9 +4377,9 @@ class Game:
         y = heading("מה הוא אוכל בטבע", y)
         y = para(wild + ".", pygame.Rect(col.left, y, col.w, 0)) + 14
         y = heading("איך מאכילים אותו", y)
-        feed = FEEDING[sp["diet"]]
+        feed = tr(FEEDING[sp["diet"]])
         if bite in ("hemo", "neuro"):
-            feed += " נחש ארסי: מטפלים בו רק עם מקל נחשים, ולעולם לא ביד."
+            feed += tr(" נחש ארסי: מטפלים בו רק עם מקל נחשים, ולעולם לא ביד.")
         y = para(feed, pygame.Rect(col.left, y, col.w, 0))
         y = para(f"במשחק: תפסו {FOOD_NAMES[sp['diet']]} ושימו בשק, ואז האכילו אותו בטרריום בבית.",
                  pygame.Rect(col.left, y + 4, col.w, 0), T_HINT + 1, ink_soft) + 14
@@ -4110,9 +4394,12 @@ class Game:
 
     def handle_text(self, text):
         """Typed characters (pygame TEXTINPUT, so Hebrew keyboards work too) - only used by the name screen."""
-        if self.state == "name":
+        if self.state == "name" and not self.menu_open and not self.confirm_quit:
             text = "".join(ch for ch in text if ch.isprintable())
+            before = self.player_name
             self.player_name = (self.player_name + text).lstrip()[:NAME_MAX]
+            if self.player_name != before:
+                self.audio.play("type")
 
     def draw_dialog(self):
         """Conversation box: speaker portrait (3/4 figure, close-up), name, typewriter text."""
@@ -4144,10 +4431,10 @@ class Game:
             left -= len(line) + 1
             if shown:
                 img = _text(shown, T_LABEL + 1, (240, 236, 226))
-                s.blit(img, img.get_rect(topright=(right, y)))
+                s.blit(img, img.get_rect(topright=(right, y)) if rtl() else img.get_rect(topleft=(box.left + 24, y)))
             y += 28
         more = len(self.dialog) - 1
-        hint = "Enter - המשך" + (f" ({more})" if more else "") + " · Tab - דילוג"
+        hint = tr("Enter - המשך") + (f" ({more})" if more else "") + tr(" · Tab - דילוג")
         img = text_outlined(hint, T_HINT, (200, 200, 200))
         s.blit(img, img.get_rect(bottomleft=(box.left + 18, box.bottom - 10)))
 
@@ -4165,7 +4452,7 @@ class Game:
         h = int(lerp(rolled_h, full_h, smoothstep(0, 1, self.quests_roll)))
         r = pygame.Rect(14, top, 300, h)
         panel(s, r, 200)
-        head = text_outlined(f"פרק {self.stage_i + 1}: {self.story_chapter()['title']}", T_HINT, GOLD)
+        head = fit_outlined(f"פרק {self.stage_i + 1}: {self.story_chapter()['title']}", T_HINT, GOLD, r.w - 70)
         s.blit(head, head.get_rect(topright=(r.right - 12, r.top + 6)))
         prog = text_outlined(f"{sum(done)}/{len(quests)}", T_HINT, WHITE)
         s.blit(prog, (r.left + 30, r.top + 6))
@@ -4176,7 +4463,7 @@ class Game:
         s.set_clip(r.inflate(-2, -4))
         if self.quests_roll < 0.5:                         # rolled up: just the next thing to do
             text = nxt["text"] if nxt else "כל המשימות הושלמו!"
-            img = text_outlined("הבא: " + text, T_HINT, WHITE if nxt else (120, 220, 130))
+            img = fit_outlined(tr("הבא: ") + tr(text), T_HINT, WHITE if nxt else (120, 220, 130), r.w - 24)
             s.blit(img, img.get_rect(topright=(r.right - 12, r.top + 32)))
         else:
             for i, (q, d) in enumerate(zip(quests, done)):
@@ -4187,7 +4474,7 @@ class Game:
                     pygame.draw.lines(s, WHITE, False, [(cb.left + 3, cb.centery), (cb.centerx - 1, cb.bottom - 3),
                                                        (cb.right - 2, cb.top + 3)], 2)
                 col = (150, 150, 150) if d else (GOLD if q["optional"] else WHITE)
-                img = text_outlined(q["text"], T_HINT, col)
+                img = fit_outlined(q["text"], T_HINT, col, cb.left - 8 - (r.left + 10))
                 s.blit(img, img.get_rect(topright=(cb.left - 8, y)))
         s.set_clip(None)
 
@@ -4240,10 +4527,12 @@ class Game:
         if img:
             blit_center(s, img, field.center)
         if (self.time * 2) % 1 < 0.6:                         # blinking caret after the typed text (RTL: on the left)
-            x = field.centerx - w / 2 - 6 if self.player_name else field.centerx
+            x = field.centerx + (-w / 2 - 6 if rtl() else w / 2 + 6) if self.player_name else field.centerx
             pygame.draw.line(s, WHITE, (x, field.top + 14), (x, field.bottom - 14), 2)
         hint = "Enter - המשך" if self.player_name.strip() else "הקלידו את השם שלכם"
         blit_center(s, text_outlined(hint, T_HINT, (200, 200, 200)), (box.centerx, box.bottom - 30))
+        blit_center(s, text_outlined("Tab - English" if rtl() else "Tab - עברית", T_HINT, GOLD),
+                    (box.centerx, box.bottom + 22))
 
     def draw_title(self):
         s = self.screen
@@ -4263,22 +4552,29 @@ class Game:
         ]
         for i, g in enumerate(goals):
             y = box.top + 64 + i * 34
-            aa_circle(s, GOLD, (box.right - 30, y + 11), 4)
             img = text_outlined(g, T_LABEL, WHITE)
-            s.blit(img, img.get_rect(topright=(box.right - 44, y)))
+            if rtl():
+                aa_circle(s, GOLD, (box.right - 30, y + 11), 4)
+                s.blit(img, img.get_rect(topright=(box.right - 44, y)))
+            else:
+                aa_circle(s, GOLD, (box.left + 30, y + 11), 4)
+                s.blit(img, (box.left + 44, y))
         cw = 172
         for i, st in enumerate(STAGES):                        # the four stages, in reading order (right to left)
             chip = pygame.Rect(0, 0, cw, 34)
-            chip.topright = (box.right - 30 - i * (cw + 14), box.bottom - 50)
+            if rtl():
+                chip.topright = (box.right - 30 - i * (cw + 14), box.bottom - 50)
+            else:
+                chip.topleft = (box.left + 30 + i * (cw + 14), box.bottom - 50)
             col = {"desert": (196, 150, 90), "forest": (70, 120, 64)}[st["biome"]]
             pygame.draw.rect(s, shade(col, 0.6), chip.move(0, 2), border_radius=10)
             pygame.draw.rect(s, col, chip, border_radius=10)
             blit_center(s, text_outlined(f"{i + 1}. {st['title']}", T_HINT, WHITE), chip.center)
         pulse = 0.5 + 0.5 * math.sin(self.time * 4)
-        for i, (label, sub) in enumerate((("מצב סיפור", "הרפתקה לחוקר המתחיל - מומלץ!"),
-                                          ("משחק חופשי", "כל השלבים, בלי הדרכה"))):
-            btn = pygame.Rect(0, 0, 330, 54)
-            btn.center = (WIDTH / 2 + (175 if i == 0 else -175), 606)      # right button first (Hebrew order)
+        for i, (label, sub) in enumerate(TITLE_BUTTONS):
+            btn = pygame.Rect(0, 0, 300 if i < 2 else 200, 54)
+            # reading order: Hebrew starts on the right, English on the left
+            btn.center = ((820, 500, 230) if rtl() else (280, 600, 870))[i], 606
             on = self.title_choice == i
             pygame.draw.rect(s, (40, 30, 20), btn.move(0, 3), border_radius=14)
             pygame.draw.rect(s, mix((176, 120, 50), (230, 170, 70), pulse) if on else (70, 60, 52), btn,
@@ -4286,9 +4582,9 @@ class Game:
             pygame.draw.rect(s, GOLD if on else (120, 110, 100), btn, 2, border_radius=14)
             blit_center(s, text_outlined(f"{i + 1}. {label}", T_LABEL + 2, WHITE), (btn.centerx, btn.top + 17))
             blit_center(s, text_outlined(sub, T_HINT, (240, 230, 210)), (btn.centerx, btn.top + 39))
-        controls = "WASD תזוזה · עכבר מבט ופנס · Enter להרים · E לשק · רווח להצמיד · F/V טיפול · H חיים · B ספר"
+        controls = "WASD תזוזה · עכבר מבט ופנס · Enter להרים · E לשק · רווח להצמיד · F/V טיפול · H חיים · B ספר · Esc הגדרות"
         blit_center(s, text_outlined(controls, T_HINT, (220, 220, 220)), (WIDTH / 2, 656))
-        blit_center(s, text_outlined("חיצים / 1-2 - בחירה · Enter - התחלה", T_HINT, (200, 200, 200)),
+        blit_center(s, text_outlined("חיצים / 1-3 - בחירה · Enter - התחלה · Tab - English", T_HINT, (200, 200, 200)),
                     (WIDTH / 2, 680))
 
     def draw_house(self):
@@ -4319,7 +4615,7 @@ class Game:
             pos = V(it["pos"])
             glow = (255, 214, 110) if it["required"] else (150, 210, 255)
             near = p.pos.distance_to(pos) < 60
-            label = it["label"] + ("" if it["required"] else " (רשות)")
+            label = tr(it["label"]) + ("" if it["required"] else tr(" (רשות)"))
             tag(s, label, T_LABEL, glow if near else WHITE, pos + (0, 48))
 
     def draw_travel(self):
@@ -4638,7 +4934,7 @@ class Game:
                 else:
                     label = "?"
                 if target.bonus:
-                    label += " - נדיר!"
+                    label = tr(label) + tr(" - נדיר!")
             in_reach = target.pos.distance_to(p.pos) < PICKUP_RANGE
             tag(s, label, T_LABEL, GOLD if in_reach else WHITE, target.pos - cam - (0, 40), 150)
         f = self.friend
@@ -4944,7 +5240,7 @@ class Game:
             draw_text(s, "החיים נגמרו...", T_TITLE, RED, (WIDTH / 2, 220), "center")
         draw_text(s, f"נחשים שנתפסו: {len(p.caught)} · חיות: {len(p.animals)}", T_MSG, WHITE,
                   (WIDTH / 2, 385), "center")
-        draw_text(s, "R - לשחק שוב | Esc - יציאה", T_LABEL, (210, 210, 210), (WIDTH / 2, 445), "center")
+        draw_text(s, "R - לשחק שוב | Esc - הגדרות ויציאה", T_LABEL, (210, 210, 210), (WIDTH / 2, 445), "center")
 
     # ----------------------------------------------------------------- loop
     def run(self):
@@ -4952,6 +5248,7 @@ class Game:
             dt = min(self.clock.tick(FPS) / 1000, 0.05)
             for ev in pygame.event.get():
                 if ev.type == pygame.QUIT:
+                    self.audio.save()
                     return
                 if ev.type in (pygame.MOUSEMOTION, pygame.MOUSEBUTTONDOWN):
                     self.mouse_t = self.time
@@ -4964,6 +5261,7 @@ class Game:
 
 
 def main():
+    pygame.mixer.pre_init(22050, -16, 2, 512)    # the synthesized sounds are made at this rate
     pygame.init()
     screen = pygame.display.set_mode((WIDTH, HEIGHT))
     pygame.display.set_caption("Snakes - נחשים")
