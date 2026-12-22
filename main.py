@@ -493,6 +493,7 @@ STAGES = [
 # Travel: home (Israel) -> airport -> flight to the continent -> drive to the site. map_pos = (lon, lat).
 HOME_GEO = (35.0, 31.5)
 GUIDE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "guide")
+FONT_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "fonts", "LiberationSans-Bold.ttf")
 # A one-file exe unpacks to a temp folder that is wiped on exit, so its settings must live beside the exe.
 APP_DIR = os.path.dirname(sys.executable if getattr(sys, "frozen", False) else os.path.abspath(__file__))
 SETTINGS_PATH = os.path.join(APP_DIR, "settings.json")   # sound settings
@@ -557,7 +558,8 @@ _fonts = {}
 
 def font(size):
     if size not in _fonts:
-        _fonts[size] = pygame.font.SysFont("arial,segoeui,tahoma,david,dejavusans", size, bold=True)
+        # Bundled, because some PCs resolve a system font that has no Hebrew letters.
+        _fonts[size] = pygame.font.Font(FONT_PATH, size)
     return _fonts[size]
 
 
