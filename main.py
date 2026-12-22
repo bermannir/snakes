@@ -493,7 +493,9 @@ STAGES = [
 # Travel: home (Israel) -> airport -> flight to the continent -> drive to the site. map_pos = (lon, lat).
 HOME_GEO = (35.0, 31.5)
 GUIDE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "guide")
-SETTINGS_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "settings.json")   # sound settings
+# A one-file exe unpacks to a temp folder that is wiped on exit, so its settings must live beside the exe.
+APP_DIR = os.path.dirname(sys.executable if getattr(sys, "frozen", False) else os.path.abspath(__file__))
+SETTINGS_PATH = os.path.join(APP_DIR, "settings.json")   # sound settings
 # the sound menu (Esc): sliders, an on/off switch, and two actions
 SOUND_MENU = [("master", "עוצמה כללית"), ("music", "מוזיקה"), ("sfx", "אפקטים"),
               ("ambient", "צלילי רקע (טבע ונסיעה)"), ("voices", "קולות בשיחות"), ("lang", "שפה / Language"),
