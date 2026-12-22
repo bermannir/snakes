@@ -494,8 +494,15 @@ STAGES = [
 HOME_GEO = (35.0, 31.5)
 GUIDE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "guide")
 FONT_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "fonts", "LiberationSans-Bold.ttf")
-# A one-file exe unpacks to a temp folder that is wiped on exit, so its settings must live beside the exe.
-APP_DIR = os.path.dirname(sys.executable if getattr(sys, "frozen", False) else os.path.abspath(__file__))
+if not getattr(sys, "frozen", False):
+    APP_DIR = os.path.dirname(os.path.abspath(__file__))
+elif sys.platform == "darwin":
+    # macOS may run a downloaded app from a read-only location, so settings can't live beside it.
+    APP_DIR = os.path.expanduser("~/Library/Application Support/Snakes")
+    os.makedirs(APP_DIR, exist_ok=True)
+else:
+    # A one-file exe unpacks to a temp folder that is wiped on exit, so settings must live beside the exe.
+    APP_DIR = os.path.dirname(sys.executable)
 SETTINGS_PATH = os.path.join(APP_DIR, "settings.json")   # sound settings
 # the sound menu (Esc): sliders, an on/off switch, and two actions
 SOUND_MENU = [("master", "עוצמה כללית"), ("music", "מוזיקה"), ("sfx", "אפקטים"),
