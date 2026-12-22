@@ -1,4 +1,4 @@
-"""Name screen before the game, and Professor Dalia calling the player by that name.
+"""Name screen before the game, and Professor Alona calling the player by that name.
 
     .venv/bin/python tests/player_name.py /tmp/shots
 """
@@ -51,19 +51,19 @@ long.state, long.player_name, long.audio, long.menu_open, long.confirm_quit = "n
 long.handle_text("A" * 40)
 assert len(long.player_name) == M.NAME_MAX
 
-# 3. Enter -> title screen; story mode -> Dalia greets the player by name
+# 3. Enter -> title screen; story mode -> Alona greets the player by name
 key(K.K_RETURN)
 assert g.state == "title" and g.player_name == "נוי"
 g.title_choice = 0
 key(K.K_RETURN)
 assert g.story and g.dialog, "story prologue should start"
 first = g.dialog[0]
-print("Dalia:", first[1])
+print("Alona:", first[1])
 assert first[0] == "mentor" and ("שלום נוי!" in first[1] or "Hello נוי!" in first[1]), first
 assert all("{name}" not in t for _, t in g.dialog), "placeholder left in dialogue"
 g.handle_key(K.K_RETURN)
 step()
-pygame.image.save(screen, f"{OUT}/name_dalia.png")
+pygame.image.save(screen, f"{OUT}/name_alona.png")
 while g.dialog:
     if g.dialog[0][0] == "you":
         step()
@@ -88,4 +88,4 @@ for t in named:
 g.state = "dead"
 key(K.K_r)
 assert g.state == "title" and g.player_name == "נוי", (g.state, g.player_name)
-print(f"OK: name screen works, Dalia uses the name in {len(named)} lines")
+print(f"OK: name screen works, Alona uses the name in {len(named)} lines")

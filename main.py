@@ -42,6 +42,24 @@ NIGHT_WAIT_SECONDS = 20
 
 # Secret stage skip (not shown anywhere in the game): hold Ctrl + Shift and press S.
 SECRET_SKIP_KEY = pygame.K_s
+
+
+def layout_free_key(ev):
+    """The key as if the keyboard were English: with a Hebrew (or any other) layout active, the letter
+    keys send Hebrew keycodes, so W/A/S/D, M, E... would do nothing. Letter keys are read by their
+    physical position (scancode) instead, which doesn't change with the layout."""
+    sc = getattr(ev, "scancode", 0)
+    if pygame.KSCAN_A <= sc <= pygame.KSCAN_Z:
+        return pygame.K_a + (sc - pygame.KSCAN_A)
+    return ev.key
+
+
+def key_held(keys, key, scan):
+    """Held-key check that also works with a non-English layout (checks the physical key too)."""
+    if keys[key]:
+        return True
+    # pygame's ScancodeWrapper maps keycodes through the current layout; read its raw scancode slot too
+    return isinstance(keys, tuple) and bool(tuple.__getitem__(keys, scan))
 SECRET_SKIP_MODS = pygame.KMOD_CTRL | pygame.KMOD_SHIFT
 
 PLAYER_SPEED = 230
@@ -280,7 +298,7 @@ FEEDING = {
 # The adventure of a beginner snake explorer, guided by a mentor. Each chapter is one stage;
 # its missions teach the game one skill at a time. Dialogue lines are (speaker, text).
 SPEAKERS = {
-    "mentor": dict(name="פרופסור דליה", look=dict(shirt=(150, 64, 74), hat=None, pack=None, coat=(226, 218, 196),
+    "mentor": dict(name="פרופסור אלונה", look=dict(shirt=(150, 64, 74), hat=None, pack=None, coat=(226, 218, 196),
                                                   hair=(176, 172, 170), bun=True, glasses=True)),
     "friend": dict(name="החבר", look=dict(shirt=(70, 110, 150), hat=(196, 58, 48), pack=(96, 64, 40), cap=True)),
     "you": dict(name="אתם", look=dict()),
@@ -302,7 +320,7 @@ def _snake(kw):
 
 STORY = [
     dict(title="הלילה הראשון במדבר",
-         home_intro=[("mentor", "שלום {name}! אני פרופסור דליה, חוקרת זוחלים. שמעתי שאתם רוצים להיות זואולוגים?"),
+         home_intro=[("mentor", "שלום {name}! אני פרופסור אלונה, חוקרת זוחלים. שמעתי שאתם רוצים להיות זואולוגים?"),
                      ("you", "כן! נחשים זה הדבר הכי מעניין בעולם!"),
                      ("mentor", "מצוין. כדי לקבל את התואר 'זואולוג מצליח' תצאו לארבע משלחות: אסיה, אפריקה, "
                                 "אירופה ואמריקה."),
@@ -2034,7 +2052,8 @@ class Player:
 
     def move(self, dt, bounds, circles=(), rects=(), radius=None):
         keys = pygame.key.get_pressed()
-        v = V(keys[pygame.K_d] - keys[pygame.K_a], keys[pygame.K_s] - keys[pygame.K_w])
+        v = V(key_held(keys, pygame.K_d, pygame.KSCAN_D) - key_held(keys, pygame.K_a, pygame.KSCAN_A),
+              key_held(keys, pygame.K_s, pygame.KSCAN_S) - key_held(keys, pygame.K_w, pygame.KSCAN_W))
         if self.stuck > 0:
             self.stuck = max(0.0, self.stuck - dt)
             v = V()
@@ -4509,14 +4528,14 @@ class Game:
         blit_center(s, text_outlined("מסע של זואולוג צעיר בארבע יבשות", T_MSG, WHITE), (WIDTH / 2, 205))
 
     def draw_name(self):
-        """Before the game starts: ask the player's name (Professor Dalia will call them by it)."""
+        """Before the game starts: ask the player's name (Professor Alona will call them by it)."""
         s = self.screen
         self.draw_title_backdrop()
         self.draw_logo()
         box = pygame.Rect(WIDTH / 2 - 330, 270, 660, 250)
         panel(s, box, 215, 18)
         blit_center(s, text_outlined("מה השם שלך?", T_TITLE - 6, GOLD), (box.centerx, box.top + 44))
-        blit_center(s, text_outlined("פרופסור דליה תקרא לך בשם הזה במשחק", T_LABEL, (230, 222, 205)),
+        blit_center(s, text_outlined("פרופסור אלונה תקרא לך בשם הזה במשחק", T_LABEL, (230, 222, 205)),
                     (box.centerx, box.top + 88))
         field = pygame.Rect(0, 0, 440, 60)
         field.center = (box.centerx, box.top + 150)
@@ -5253,7 +5272,7 @@ class Game:
                 if ev.type in (pygame.MOUSEMOTION, pygame.MOUSEBUTTONDOWN):
                     self.mouse_t = self.time
                 if ev.type == pygame.KEYDOWN:
-                    self.handle_key(ev.key)
+                    self.handle_key(layout_free_key(ev))
                 if ev.type == pygame.TEXTINPUT:
                     self.handle_text(ev.text)
             self.update(dt)

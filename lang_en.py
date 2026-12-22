@@ -173,7 +173,7 @@ EXACT = {
         "In a terrarium: it eats other snakes! Keep it alone, with no tank mates.",
 
     # ---------------------------------------------------------------- people / ranks
-    "פרופסור דליה": "Professor Dalia",
+    "פרופסור אלונה": "Professor Alona",
     "החבר": "Your friend",
     "אתם": "You",
     "חוקרים מתחילים": "Beginner Researcher",
@@ -184,8 +184,8 @@ EXACT = {
 
     # ---------------------------------------------------------------- story: chapter 1
     "הלילה הראשון במדבר": "The First Night in the Desert",
-    "שלום {name}! אני פרופסור דליה, חוקרת זוחלים. שמעתי שאתם רוצים להיות זואולוגים?":
-        "Hello {name}! I'm Professor Dalia, a reptile researcher. I hear you want to become a zoologist?",
+    "שלום {name}! אני פרופסור אלונה, חוקרת זוחלים. שמעתי שאתם רוצים להיות זואולוגים?":
+        "Hello {name}! I'm Professor Alona, a reptile researcher. I hear you want to become a zoologist?",
     "כן! נחשים זה הדבר הכי מעניין בעולם!": "Yes! Snakes are the most interesting thing in the world!",
     "מצוין. כדי לקבל את התואר 'זואולוג מצליח' תצאו לארבע משלחות: אסיה, אפריקה, אירופה ואמריקה.":
         "Excellent. To earn the title 'Successful Zoologist' you'll go on four expeditions: Asia, Africa, Europe and America.",
@@ -453,7 +453,7 @@ EXACT = {
     "נחשים": "SNAKES",
     "מסע של זואולוג צעיר בארבע יבשות": "A young zoologist's journey across four continents",
     "מה השם שלך?": "What's your name?",
-    "פרופסור דליה תקרא לך בשם הזה במשחק": "Professor Dalia will call you by this name in the game",
+    "פרופסור אלונה תקרא לך בשם הזה במשחק": "Professor Alona will call you by this name in the game",
     "הקלידו את השם שלכם": "Type your name",
     "המטרות במשחק": "Goals of the game",
     "למצוא כמה שיותר נחשים - והכי נדירים - ולהפוך לזואולוג המצליח בעולם":
