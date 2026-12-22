@@ -493,6 +493,7 @@ STAGES = [
 # Travel: home (Israel) -> airport -> flight to the continent -> drive to the site. map_pos = (lon, lat).
 HOME_GEO = (35.0, 31.5)
 GUIDE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "guide")
+ICON_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "icon.png")
 FONT_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "fonts", "LiberationSans-Bold.ttf")
 # A one-file exe unpacks to a temp folder that is wiped on exit, so its settings must live beside the exe.
 APP_DIR = os.path.dirname(sys.executable if getattr(sys, "frozen", False) else os.path.abspath(__file__))
@@ -5286,6 +5287,7 @@ class Game:
 def main():
     pygame.mixer.pre_init(22050, -16, 2, 512)    # the synthesized sounds are made at this rate
     pygame.init()
+    pygame.display.set_icon(pygame.image.load(ICON_PATH))    # must come before the window opens
     screen = pygame.display.set_mode((WIDTH, HEIGHT))
     pygame.display.set_caption("Snakes - נחשים")
     screen.fill((0, 0, 0))
