@@ -1,0 +1,48 @@
+name: Windows build
+
+on:
+  push:
+    branches: [windows-build]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt pyinstaller pillow
+      - run: pyinstaller --noconfirm --onefile --windowed --name Snakes --add-data "assets;assets" main.py
+
+      # A windowed exe that crashes keeps running behind an error dialog,
+      # so the window title is checked as well as the process.
+      - name: Launch test
+        shell: pwsh
+        env:
+          SDL_AUDIODRIVER: dummy
+        run: |
+          New-Item -ItemType Directory smoke | Out-Null
+          Copy-Item dist/Snakes.exe smoke/
+          Start-Process smoke/Snakes.exe -WorkingDirectory $env:TEMP
+          Start-Sleep 45
+          python -c "from PIL import ImageGrab; ImageGrab.grab().save('smoke/screenshot.png')"
+          $titles = Get-Process Snakes -ErrorAction SilentlyContinue | Where-Object MainWindowTitle | ForEach-Object MainWindowTitle
+          Write-Host "Windows: $titles"
+          Stop-Process -Name Snakes -Force -ErrorAction SilentlyContinue
+          if (-not ($titles -like "Snakes*")) { throw "The game window did not open" }
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: launch-test
+          path: smoke/screenshot.png
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Snakes-windows
+          path: dist/Snakes.exe
