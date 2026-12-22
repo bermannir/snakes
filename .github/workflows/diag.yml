@@ -13,14 +13,6 @@ jobs:
       - uses: actions/setup-python@v5
         with: {python-version: "3.12"}
       - run: pip install -r requirements.txt pyinstaller pillow
+      - run: pyinstaller --noconfirm --onefile --windowed --name Snakes --add-data "assets;assets" main.py
       - run: python diag.py
         env: {SDL_AUDIODRIVER: dummy, PYTHONIOENCODING: utf-8}
-      - run: pyinstaller --noconfirm --onefile --windowed --name Snakes --add-data "assets;assets" main.py
-      - shell: pwsh
-        env: {SDL_AUDIODRIVER: dummy}
-        run: |
-          Start-Process dist/Snakes.exe
-          Start-Sleep 45
-          python -c "from PIL import ImageGrab,Image; im=ImageGrab.grab(); im.thumbnail((1000,800)); im.convert('RGB').save('s.jpg',quality=60)"
-          python -c "import base64; b=base64.b64encode(open('s.jpg','rb').read()).decode(); [print('IMGS:'+b[i:i+200]) for i in range(0,len(b),200)]"
-          Stop-Process -Name Snakes -Force
